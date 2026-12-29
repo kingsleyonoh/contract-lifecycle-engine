@@ -105,18 +105,24 @@ public static class HealthEndpoints
             Database = dbHealthy ? "healthy" : "unhealthy",
             Integrations = new IntegrationsReadiness
             {
-                Rag = configuration.GetValue("RAG_PLATFORM_ENABLED", false),
-                Hub = configuration.GetValue("NOTIFICATION_HUB_ENABLED", false),
-                Nats = configuration.GetValue("COMPLIANCE_LEDGER_ENABLED", false),
-                Webhook = configuration.GetValue("WEBHOOK_ENGINE_ENABLED", false),
-                Workflow = configuration.GetValue("WORKFLOW_ENGINE_ENABLED", false),
-                Invoice = configuration.GetValue("INVOICE_RECON_ENABLED", false),
+                Rag = IsFlagEnabled(configuration, "RAG_PLATFORM_ENABLED"),
+                Hub = IsFlagEnabled(configuration, "NOTIFICATION_HUB_ENABLED"),
+                Nats = IsFlagEnabled(configuration, "COMPLIANCE_LEDGER_ENABLED"),
+                Webhook = WebhookEndpointHelpers.IsWebhookEngineEnabled(configuration, out _),
+                Workflow = IsFlagEnabled(configuration, "WORKFLOW_ENGINE_ENABLED"),
+                Invoice = IsFlagEnabled(configuration, "INVOICE_RECON_ENABLED"),
             },
         };
 
         return dbHealthy
             ? Results.Ok(body)
             : Results.Json(body, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static bool IsFlagEnabled(IConfiguration configuration, string key)
+    {
+        var raw = configuration[key];
+        return !string.IsNullOrWhiteSpace(raw) && bool.TryParse(raw.Trim(), out var parsed) && parsed;
     }
 
     private static async Task<bool> TryPingDatabaseAsync(

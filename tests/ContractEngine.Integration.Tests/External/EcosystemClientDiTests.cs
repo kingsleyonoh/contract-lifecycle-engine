@@ -192,6 +192,50 @@ public class EcosystemClientDiTests
             .WithMessage("*NATS_URL is required*");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("yes")]
+    [InlineData("1")]
+    [InlineData("not-a-bool")]
+    public void AllEcosystemFlags_WithInvalidOrBlankValues_FailClosedToNoOpStubs(string invalidFlag)
+    {
+        var config = BuildConfig(new Dictionary<string, string?>
+        {
+            ["RAG_PLATFORM_ENABLED"] = invalidFlag,
+            ["NOTIFICATION_HUB_ENABLED"] = invalidFlag,
+            ["WORKFLOW_ENGINE_ENABLED"] = invalidFlag,
+            ["INVOICE_RECON_ENABLED"] = invalidFlag,
+            ["COMPLIANCE_LEDGER_ENABLED"] = invalidFlag,
+        });
+
+        using var provider = BuildProvider(config);
+        using var scope = provider.CreateScope();
+
+        scope.ServiceProvider.GetRequiredService<IRagPlatformClient>().Should().BeOfType<NoOpRagPlatformClient>();
+        scope.ServiceProvider.GetRequiredService<INotificationPublisher>().Should().BeOfType<NoOpNotificationPublisher>();
+        scope.ServiceProvider.GetRequiredService<IWorkflowTrigger>().Should().BeOfType<NoOpWorkflowTrigger>();
+        scope.ServiceProvider.GetRequiredService<IInvoiceReconClient>().Should().BeOfType<NoOpInvoiceReconClient>();
+        scope.ServiceProvider.GetRequiredService<IComplianceEventPublisher>().Should().BeOfType<NoOpCompliancePublisher>();
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("ftp://hub.example.com")]
+    [InlineData("not-a-uri")]
+    public void EcosystemClients_EnabledWithInvalidOrBlankUrl_ThrowsAtDiBuildTime(string badUrl)
+    {
+        var config = BuildConfig(new Dictionary<string, string?>
+        {
+            ["NOTIFICATION_HUB_ENABLED"] = "true",
+            ["NOTIFICATION_HUB_URL"] = badUrl,
+        });
+
+        var act = () => BuildProvider(config);
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*NOTIFICATION_HUB_URL*");
+    }
+
     // ---------- helpers ----------
 
     private static ServiceProvider BuildProvider(IConfiguration config)

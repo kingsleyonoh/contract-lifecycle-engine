@@ -121,6 +121,29 @@ public class AutoRenewalMonitorJobTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task ScanAsync_WhenCancelled_PropagatesOperationCanceledException()
+    {
+        var store = Substitute.For<IAutoRenewalStore>();
+        var alertWriter = Substitute.For<IDeadlineAlertWriter>();
+        var contract = MakeContract(
+            status: ContractStatus.Expiring,
+            autoRenewal: true,
+            autoRenewalPeriodMonths: 12,
+            endDate: DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1));
+
+        store.LoadAutoRenewalCandidatesAsync(Arg.Any<CancellationToken>())
+            .Returns(new[] { contract });
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var core = new AutoRenewalMonitorCore(store, alertWriter);
+        var act = () => core.ScanAsync(cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
     private static Contract MakeContract(
         ContractStatus status,
         bool autoRenewal,

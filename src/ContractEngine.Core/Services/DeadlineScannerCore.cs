@@ -92,6 +92,10 @@ public sealed class DeadlineScannerCore
 
                 await ProcessObligationAsync(obligation, daysRemaining, result, cancellationToken);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 result.Errors++;
@@ -124,6 +128,10 @@ public sealed class DeadlineScannerCore
                     await _store.SaveContractExpiringAsync(contract, cancellationToken);
                     result.ContractsExpired++;
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

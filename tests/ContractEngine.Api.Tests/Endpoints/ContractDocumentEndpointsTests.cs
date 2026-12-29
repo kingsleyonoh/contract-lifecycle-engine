@@ -138,7 +138,7 @@ public class ContractDocumentEndpointsTests : IClassFixture<ContractDocumentEndp
         (await UploadAsync(clientA, contractA, "a.pdf", "application/pdf", FakePdfBytes("a")))
             .StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // Tenant B queries Tenant A's contract ID — must see zero docs (contract itself is hidden).
+        // Tenant B queries Tenant A's contract ID â€” must see zero docs (contract itself is hidden).
         var resp = await clientB.GetAsync($"/api/contracts/{contractA}/documents");
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -274,7 +274,7 @@ public class ContractDocumentEndpointsTests : IClassFixture<ContractDocumentEndp
 
     private static byte[] FakePdfBytes(string marker)
     {
-        // A tiny byte array that's easy to diff in test failures — not a valid PDF, but neither
+        // A tiny byte array that's easy to diff in test failures â€” not a valid PDF, but neither
         // endpoint parses the bytes.
         var header = Encoding.UTF8.GetBytes("%PDF-1.4\n");
         var body = Encoding.UTF8.GetBytes(marker);
@@ -287,8 +287,7 @@ public class ContractDocumentEndpointsTests : IClassFixture<ContractDocumentEndp
 
 public class ContractDocumentEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     private static readonly string TestStorageRoot =
         Path.Combine(Path.GetTempPath(), "cle-api-docstore", Guid.NewGuid().ToString("N"));
@@ -350,7 +349,7 @@ public class ContractDocumentEndpointsTestFactory : WebApplicationFactory<Progra
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

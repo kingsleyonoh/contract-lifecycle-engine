@@ -39,8 +39,10 @@ public sealed class AutoRenewalMonitorJob : IJob
 
             var store = sp.GetRequiredService<IAutoRenewalStore>();
             var alertWriter = sp.GetRequiredService<IDeadlineAlertWriter>();
+            var compliancePublisher = sp.GetRequiredService<IComplianceEventPublisher>();
+            var coreLogger = sp.GetRequiredService<ILogger<AutoRenewalMonitorCore>>();
 
-            var core = new AutoRenewalMonitorCore(store, alertWriter);
+            var core = new AutoRenewalMonitorCore(store, alertWriter, compliancePublisher, coreLogger);
             var result = await core.ScanAsync(context.CancellationToken);
 
             _logger.LogInformation(

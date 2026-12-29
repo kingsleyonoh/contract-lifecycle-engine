@@ -14,6 +14,14 @@ namespace ContractEngine.Core.Interfaces;
 /// </summary>
 public interface IAnalyticsQueryContext
 {
+    /// <summary>
+    /// Computes all 7 dashboard counters in consolidated per-table SQL queries (3 round-trips
+    /// instead of 7 sequential COUNT(*) calls).
+    /// </summary>
+    Task<DashboardStats> GetDashboardStatsAsync(
+        DateOnly today,
+        CancellationToken cancellationToken = default);
+
     Task<int> CountContractsAsync(
         Expression<Func<Contract, bool>> predicate,
         CancellationToken cancellationToken = default);

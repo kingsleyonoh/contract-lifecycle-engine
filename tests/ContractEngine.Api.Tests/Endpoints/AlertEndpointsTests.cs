@@ -345,7 +345,7 @@ public class AlertEndpointsTests : IClassFixture<AlertEndpointsTestFactory>
         int? daysRemaining,
         bool acknowledged = false)
     {
-        // Build a cross-tenant DbContext directly from connection string — the factory's DI
+        // Build a cross-tenant DbContext directly from connection string â€” the factory's DI
         // scope wouldn't help because the test's TenantContext isn't set, and we want raw seed.
         var options = new DbContextOptionsBuilder<ContractDbContext>()
             .UseNpgsql(AlertEndpointsTestFactory.TestConnectionString)
@@ -372,8 +372,7 @@ public class AlertEndpointsTests : IClassFixture<AlertEndpointsTestFactory>
 
 public class AlertEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static AlertEndpointsTestFactory()
     {
@@ -411,7 +410,7 @@ public class AlertEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

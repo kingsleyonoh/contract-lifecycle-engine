@@ -41,63 +41,12 @@ public sealed class AnalyticsService
         _tenantContext = tenantContext;
     }
 
-    public async Task<DashboardStats> GetDashboardAsync(CancellationToken cancellationToken = default)
+    public Task<DashboardStats> GetDashboardAsync(CancellationToken cancellationToken = default)
     {
         RequireTenantId();
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var plus7 = today.AddDays(7);
-        var plus30 = today.AddDays(30);
-        var plus90 = today.AddDays(90);
-
-        // Sequential awaits — DbContext is not thread-safe. See class-level remarks.
-        var activeContracts = await _context.CountContractsAsync(
-            c => c.Status == ContractStatus.Active, cancellationToken);
-
-        var pendingObligations = await _context.CountObligationsAsync(
-            o => o.Status == ObligationStatus.Pending, cancellationToken);
-
-        var overdueCount = await _context.CountObligationsAsync(
-            o => o.Status == ObligationStatus.Overdue, cancellationToken);
-
-        var upcoming7d = await _context.CountObligationsAsync(
-            o => o.NextDueDate != null
-                 && o.NextDueDate >= today
-                 && o.NextDueDate <= plus7
-                 && o.Status != ObligationStatus.Fulfilled
-                 && o.Status != ObligationStatus.Waived
-                 && o.Status != ObligationStatus.Dismissed
-                 && o.Status != ObligationStatus.Expired,
-            cancellationToken);
-
-        var upcoming30d = await _context.CountObligationsAsync(
-            o => o.NextDueDate != null
-                 && o.NextDueDate >= today
-                 && o.NextDueDate <= plus30
-                 && o.Status != ObligationStatus.Fulfilled
-                 && o.Status != ObligationStatus.Waived
-                 && o.Status != ObligationStatus.Dismissed
-                 && o.Status != ObligationStatus.Expired,
-            cancellationToken);
-
-        var expiringContracts90d = await _context.CountContractsAsync(
-            c => c.EndDate != null
-                 && c.EndDate >= today
-                 && c.EndDate <= plus90
-                 && (c.Status == ContractStatus.Active || c.Status == ContractStatus.Expiring),
-            cancellationToken);
-
-        var unacknowledgedAlerts = await _context.CountAlertsAsync(
-            a => !a.Acknowledged, cancellationToken);
-
-        return new DashboardStats(
-            activeContracts,
-            pendingObligations,
-            overdueCount,
-            upcoming7d,
-            upcoming30d,
-            expiringContracts90d,
-            unacknowledgedAlerts);
+        return _context.GetDashboardStatsAsync(today, cancellationToken);
     }
 
     /// <summary>

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using ContractEngine.Core.Observability;
+using ContractEngine.Infrastructure.External;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -136,18 +138,24 @@ public sealed class NotificationHubTemplateSeeder
                 else
                 {
                     failures++;
-                    var body = await SafeReadBodyAsync(response, cancellationToken);
+                    var body = await HttpResponseBodyReader
+                        .ReadSanitizedErrorSnippetAsync(response.Content, cancellationToken)
+                        ?? "<body unavailable>";
                     _logger.LogError(
                         "Template '{Type}' failed with {StatusCode}: {Body}",
                         type, (int)response.StatusCode, body);
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 failures++;
                 _logger.LogError(ex,
                     "Template '{Type}' threw on POST — {Message}",
-                    type, ex.Message);
+                    type, ErrorSanitizer.Sanitize(ex.Message));
             }
         }
 
@@ -171,17 +179,5 @@ public sealed class NotificationHubTemplateSeeder
         // baseUrl may or may not have a trailing slash; path always starts with /.
         var trimmedBase = baseUrl.TrimEnd('/');
         return $"{trimmedBase}{path}";
-    }
-
-    private static async Task<string> SafeReadBodyAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        try
-        {
-            return await response.Content.ReadAsStringAsync(ct);
-        }
-        catch
-        {
-            return "<body unavailable>";
-        }
     }
 }

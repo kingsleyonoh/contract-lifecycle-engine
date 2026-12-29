@@ -11,8 +11,8 @@ namespace ContractEngine.Integration.Tests.Data;
 
 public class ContractDbContextTests
 {
-    private const string DefaultConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine;Username=contract_engine;Password=localdev";
+    private static string DefaultConnectionString =>
+        $"Host=localhost;Port={Environment.GetEnvironmentVariable("TEST_DATABASE_PORT") ?? "5445"};Database=contract_engine;Username=contract_engine;Password=localdev";
 
     private static ServiceProvider BuildProvider()
     {

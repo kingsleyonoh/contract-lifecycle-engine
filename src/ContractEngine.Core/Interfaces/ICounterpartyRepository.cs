@@ -34,8 +34,15 @@ public interface ICounterpartyRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns the number of contracts for the given counterparty. Reserved API for Batch 007
-    /// when the <c>Contract</c> entity ships — returns 0 today.
+    /// Returns the number of contracts for the given counterparty.
     /// </summary>
     Task<int> GetContractCountAsync(Guid counterpartyId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Batch counts contracts for a set of counterparties in a single GROUP BY round-trip.
+    /// Every requested id is present in the returned dictionary (0 when none exist).
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountByCounterpartyIdsAsync(
+        IReadOnlyCollection<Guid> counterpartyIds,
+        CancellationToken cancellationToken = default);
 }

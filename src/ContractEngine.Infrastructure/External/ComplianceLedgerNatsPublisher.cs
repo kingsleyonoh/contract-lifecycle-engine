@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using ContractEngine.Core.Integrations.Compliance;
 using ContractEngine.Core.Interfaces;
+using ContractEngine.Core.Observability;
 using Microsoft.Extensions.Logging;
 using NATS.Client;
 
@@ -29,7 +30,7 @@ public sealed class ComplianceLedgerNatsPublisher : IComplianceEventPublisher, I
     private readonly ILogger<ComplianceLedgerNatsPublisher> _logger;
     private readonly object _gate = new();
     private IConnection? _connection;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public ComplianceLedgerNatsPublisher(string natsUrl, ILogger<ComplianceLedgerNatsPublisher> logger)
     {
@@ -67,12 +68,13 @@ public sealed class ComplianceLedgerNatsPublisher : IComplianceEventPublisher, I
         }
         catch (NATSException ex)
         {
+            var sanitized = ErrorSanitizer.Sanitize(ex.Message);
             _logger.LogWarning(ex,
                 "Compliance Ledger publish to {Subject} failed: {Message}",
                 subject,
-                ex.Message);
+                sanitized);
             throw new ComplianceLedgerException(
-                $"Compliance Ledger publish to {subject} failed: {ex.Message}",
+                $"Compliance Ledger publish to {subject} failed: {sanitized}",
                 ex);
         }
     }
@@ -117,14 +119,21 @@ public sealed class ComplianceLedgerNatsPublisher : IComplianceEventPublisher, I
 
     public void Dispose()
     {
-        if (_disposed)
+        IConnection? conn;
+        lock (_gate)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            conn = _connection;
+            _connection = null;
         }
-        _disposed = true;
+
         try
         {
-            _connection?.Drain();
+            conn?.Drain();
         }
         catch
         {
@@ -132,7 +141,7 @@ public sealed class ComplianceLedgerNatsPublisher : IComplianceEventPublisher, I
         }
         try
         {
-            _connection?.Dispose();
+            conn?.Dispose();
         }
         catch
         {

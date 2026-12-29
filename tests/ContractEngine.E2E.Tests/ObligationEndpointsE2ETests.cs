@@ -11,10 +11,10 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on a dedicated port (5055) and exercises the
-/// Batch 012 obligation flow end-to-end: register tenant → create counterparty → create
-/// contract → POST obligation → POST /confirm → GET detail → assert status=active and
+/// Batch 012 obligation flow end-to-end: register tenant â†’ create counterparty â†’ create
+/// contract â†’ POST obligation â†’ POST /confirm â†’ GET detail â†’ assert status=active and
 /// events.count=1. Complements <see cref="ContractLifecycleE2ETests"/>; covers middleware
-/// ordering, rate limiter partitioning, and the Pending→Active transition through real HTTP.
+/// ordering, rate limiter partitioning, and the Pendingâ†’Active transition through real HTTP.
 /// </summary>
 public class ObligationEndpointsE2ETests : IAsyncLifetime
 {
@@ -22,8 +22,7 @@ public class ObligationEndpointsE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5055;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -51,7 +50,7 @@ public class ObligationEndpointsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);

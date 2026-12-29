@@ -21,13 +21,16 @@ namespace ContractEngine.Integration.Tests.Fixtures;
 /// </summary>
 public class DatabaseFixture : IAsyncLifetime
 {
-    private const string MaintenanceConnectionString =
-        "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev";
+    private static string TestPort =>
+        Environment.GetEnvironmentVariable("TEST_DATABASE_PORT") ?? "5445";
+
+    private static string MaintenanceConnectionString =>
+        $"Host=localhost;Port={TestPort};Database=postgres;Username=contract_engine;Password=localdev";
 
     public const string TestDatabaseName = "contract_engine_test";
 
     public string ConnectionString { get; } =
-        $"Host=localhost;Port=5445;Database={TestDatabaseName};Username=contract_engine;Password=localdev";
+        $"Host=localhost;Port={TestPort};Database={TestDatabaseName};Username=contract_engine;Password=localdev";
 
     public ServiceProvider Provider { get; private set; } = default!;
 

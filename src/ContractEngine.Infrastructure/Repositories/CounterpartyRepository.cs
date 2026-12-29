@@ -70,6 +70,36 @@ public sealed class CounterpartyRepository : ICounterpartyRepository
         // Real count. Global tenant query filter on the Contract entity scopes this to the
         // current tenant automatically — a foreign counterparty id returns 0 without any explicit
         // tenant comparison here.
-        return _db.Contracts.CountAsync(c => c.CounterpartyId == counterpartyId, cancellationToken);
+        return _db.Contracts
+            .AsNoTracking()
+            .CountAsync(c => c.CounterpartyId == counterpartyId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, int>> CountByCounterpartyIdsAsync(
+        IReadOnlyCollection<Guid> counterpartyIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (counterpartyIds is null || counterpartyIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+
+        var grouped = await _db.Contracts
+            .AsNoTracking()
+            .Where(c => counterpartyIds.Contains(c.CounterpartyId))
+            .GroupBy(c => c.CounterpartyId)
+            .Select(g => new { CounterpartyId = g.Key, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var result = new Dictionary<Guid, int>(counterpartyIds.Count);
+        foreach (var id in counterpartyIds)
+        {
+            result[id] = 0;
+        }
+        foreach (var entry in grouped)
+        {
+            result[entry.CounterpartyId] = entry.Count;
+        }
+        return result;
     }
 }

@@ -11,12 +11,12 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on a dedicated port and exercises the contract
-/// lifecycle round-trip: register tenant → create counterparty → create Draft contract →
-/// activate → GET contract → assert status transitioned to `active`.
+/// lifecycle round-trip: register tenant â†’ create counterparty â†’ create Draft contract â†’
+/// activate â†’ GET contract â†’ assert status transitioned to `active`.
 ///
 /// This complements <see cref="ContractEndpointsE2ETests"/> by covering the lifecycle action
 /// endpoint introduced in Batch 008 through the real Kestrel pipeline (middleware ordering,
-/// rate limiter partitioning, ContractTransitionException → 422 mapping).
+/// rate limiter partitioning, ContractTransitionException â†’ 422 mapping).
 /// </summary>
 public class ContractLifecycleE2ETests : IAsyncLifetime
 {
@@ -24,8 +24,7 @@ public class ContractLifecycleE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5053;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -52,7 +51,7 @@ public class ContractLifecycleE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);

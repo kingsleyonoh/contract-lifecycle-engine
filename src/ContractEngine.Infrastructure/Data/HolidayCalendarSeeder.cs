@@ -27,6 +27,7 @@ public static class HolidayCalendarSeeder
 
             // Fetch existing dates for this (tenant_id IS NULL, code, year) triple in one round-trip.
             var existingDates = await db.HolidayCalendars
+                .AsNoTracking()
                 .IgnoreQueryFilters()
                 .Where(h => h.TenantId == null && h.CalendarCode == code && h.Year == year)
                 .Select(h => h.HolidayDate)

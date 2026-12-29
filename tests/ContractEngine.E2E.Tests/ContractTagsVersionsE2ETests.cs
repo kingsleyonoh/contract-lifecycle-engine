@@ -11,7 +11,7 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled API DLL over Kestrel and drives the tag + version flows end-to-end:
-/// register → contract → POST tags → POST version → GET versions. Asserts version_number starts
+/// register â†’ contract â†’ POST tags â†’ POST version â†’ GET versions. Asserts version_number starts
 /// at 2 and the returned tag list matches the request (after dedupe / normalisation). Catches
 /// middleware / rate-limiter / form-binding issues that WebApplicationFactory tests cannot.
 /// </summary>
@@ -21,8 +21,7 @@ public class ContractTagsVersionsE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5055;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -50,7 +49,7 @@ public class ContractTagsVersionsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(15),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);
@@ -71,7 +70,7 @@ public class ContractTagsVersionsE2ETests : IAsyncLifetime
         using var contractDoc = JsonDocument.Parse(await contractResp.Content.ReadAsStringAsync());
         var contractId = contractDoc.RootElement.GetProperty("id").GetGuid();
 
-        // 3. POST tags (with duplicates — must dedupe)
+        // 3. POST tags (with duplicates â€” must dedupe)
         var tagResp = await authed.PostAsJsonAsync($"/api/contracts/{contractId}/tags", new
         {
             tags = new[] { "e2e", "real-kestrel", "e2e" },
@@ -80,7 +79,7 @@ public class ContractTagsVersionsE2ETests : IAsyncLifetime
         using var tagDoc = JsonDocument.Parse(await tagResp.Content.ReadAsStringAsync());
         tagDoc.RootElement.GetProperty("tags").GetArrayLength().Should().Be(2);
 
-        // 4. POST version → must produce version_number=2 (contract seeded with current_version=1)
+        // 4. POST version â†’ must produce version_number=2 (contract seeded with current_version=1)
         var versionResp = await authed.PostAsJsonAsync($"/api/contracts/{contractId}/versions", new
         {
             change_summary = "E2E first amendment",
@@ -90,7 +89,7 @@ public class ContractTagsVersionsE2ETests : IAsyncLifetime
         using var versionDoc = JsonDocument.Parse(await versionResp.Content.ReadAsStringAsync());
         versionDoc.RootElement.GetProperty("version_number").GetInt32().Should().Be(2);
 
-        // 5. GET versions — must report the newly-created version in the data[] array
+        // 5. GET versions â€” must report the newly-created version in the data[] array
         var listResp = await authed.GetAsync($"/api/contracts/{contractId}/versions");
         listResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var listDoc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync());

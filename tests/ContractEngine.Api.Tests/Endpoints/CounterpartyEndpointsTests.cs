@@ -204,6 +204,14 @@ public class CounterpartyEndpointsTests : IClassFixture<CounterpartyEndpointsTes
         getResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await getResp.Content.ReadAsStringAsync());
         doc.RootElement.GetProperty("contract_count").GetInt32().Should().Be(3);
+
+        // List endpoint must also return the real batched contract_count (no stubbed 0 / no N+1).
+        var listResp = await client.GetAsync("/api/counterparties");
+        listResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var listDoc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync());
+        var item = listDoc.RootElement.GetProperty("data").EnumerateArray()
+            .First(e => e.GetProperty("id").GetGuid() == id);
+        item.GetProperty("contract_count").GetInt32().Should().Be(3);
     }
 
     [Fact]
@@ -308,8 +316,7 @@ public class CounterpartyEndpointsTests : IClassFixture<CounterpartyEndpointsTes
 
 public class CounterpartyEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static CounterpartyEndpointsTestFactory()
     {
@@ -348,7 +355,7 @@ public class CounterpartyEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

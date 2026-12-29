@@ -291,12 +291,16 @@ public class ExtractionServiceTests
         job.RawResponses.Should().ContainKey("payment");
         job.RawResponses.Should().ContainKey("renewal");
 
-        // Verify two obligations created with Pending status and RagExtraction source
-        await obligationRepo.Received(2).AddAsync(Arg.Is<Obligation>(o =>
-            o.Status == ObligationStatus.Pending
-            && o.Source == ObligationSource.RagExtraction
-            && o.ExtractionJobId == job.Id
-            && o.TenantId == TenantA));
+        // Verify two obligations created in batched AddRangeAsync calls (1 per prompt, no N+1).
+        await obligationRepo.Received(2).AddRangeAsync(
+            Arg.Is<IReadOnlyCollection<Obligation>>(batch =>
+                batch.Count == 1
+                && batch.All(o =>
+                    o.Status == ObligationStatus.Pending
+                    && o.Source == ObligationSource.RagExtraction
+                    && o.ExtractionJobId == job.Id
+                    && o.TenantId == TenantA)),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -484,7 +488,8 @@ public class ExtractionServiceTests
 
         var updated = await service.RetryExtractionAsync(job.Id);
 
-        updated.Status.Should().Be(ExtractionStatus.Queued);
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be(ExtractionStatus.Queued);
         updated.RetryCount.Should().Be(2);
         updated.ErrorMessage.Should().BeNull();
         await jobRepo.Received(1).UpdateAsync(Arg.Is<ExtractionJob>(j =>
@@ -508,7 +513,8 @@ public class ExtractionServiceTests
 
         var updated = await service.RetryExtractionAsync(job.Id);
 
-        updated.Status.Should().Be(ExtractionStatus.Queued);
+        updated.Should().NotBeNull();
+        updated!.Status.Should().Be(ExtractionStatus.Queued);
         updated.RetryCount.Should().Be(1);
     }
 
@@ -540,5 +546,62 @@ public class ExtractionServiceTests
 
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Cannot retry*");
+    }
+
+    [Fact]
+    public async Task ExecuteExtractionAsync_UploadFailure_SanitizesSecretsInErrorMessage()
+    {
+        var (service, ragClient, _, jobRepo, _, docRepo, storage, _, _) = BuildHarness();
+        var doc = DocumentFixture(ragDocId: null);
+        docRepo.GetByIdAsync(doc.Id).Returns(doc);
+        storage.OpenReadAsync(doc.FilePath, Arg.Any<CancellationToken>())
+            .Returns(new MemoryStream(new byte[] { 1, 2, 3 }));
+
+        ragClient.UploadDocumentAsync(
+                Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task<RagDocument>>(_ => Task.FromException<RagDocument>(
+                new InvalidOperationException("Upload failed with Bearer secret-token-abc and api_key=cle_live_0123456789abcdef0123456789abcdef")));
+
+        var job = new ExtractionJob
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ContractId = ContractA,
+            DocumentId = doc.Id,
+            Status = ExtractionStatus.Queued,
+            PromptTypes = new[] { "payment" },
+        };
+
+        await service.ExecuteExtractionAsync(job);
+
+        job.Status.Should().Be(ExtractionStatus.Failed);
+        job.ErrorMessage.Should().NotContain("secret-token-abc");
+        job.ErrorMessage.Should().NotContain("cle_live_0123456789abcdef0123456789abcdef");
+        job.ErrorMessage.Should().Contain("[REDACTED]");
+    }
+
+    [Fact]
+    public async Task ExecuteExtractionAsync_WhenCancelled_PropagatesOperationCanceledException()
+    {
+        var (service, _, _, _, _, docRepo, _, _, _) = BuildHarness();
+        var doc = DocumentFixture(ragDocId: "rag-123");
+        docRepo.GetByIdAsync(doc.Id, Arg.Any<CancellationToken>()).Returns(doc);
+
+        var job = new ExtractionJob
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ContractId = ContractA,
+            DocumentId = doc.Id,
+            Status = ExtractionStatus.Queued,
+            PromptTypes = new[] { "payment" },
+        };
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var act = () => service.ExecuteExtractionAsync(job, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
     }
 }

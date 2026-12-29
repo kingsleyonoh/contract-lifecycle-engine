@@ -422,4 +422,29 @@ public class DeadlineScannerCoreTests
             Arg.Any<CancellationToken>());
         result.Errors.Should().Be(1);
     }
+
+    [Fact]
+    public async Task ScanAsync_WhenCancelledDuringTransition_PropagatesOperationCanceledException()
+    {
+        var (scanner, store, calc, _) = BuildHarness();
+        var o1 = MakeObligation(TenantA, ObligationStatus.Active, new DateOnly(2026, 5, 10));
+
+        store.LoadNonTerminalObligationsAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<Obligation> { o1 });
+        calc.BusinessDaysUntil(Arg.Any<DateOnly>(), Arg.Any<string>(), Arg.Any<Guid?>()).Returns(20);
+
+        using var cts = new CancellationTokenSource();
+        store.SaveObligationTransitionAsync(
+                Arg.Any<Obligation>(), Arg.Any<ObligationStatus>(), Arg.Any<string>(),
+                Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled(cts.Token);
+            });
+
+        var act = () => scanner.ScanAsync(cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
 }

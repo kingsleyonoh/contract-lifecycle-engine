@@ -11,8 +11,8 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on dedicated port 5056 and exercises the Batch 013
-/// recurring-fulfill cascade end-to-end: register → counterparty → contract → create monthly
-/// obligation → confirm → fulfill → GET list → assert two rows (Fulfilled parent + new Active
+/// recurring-fulfill cascade end-to-end: register â†’ counterparty â†’ contract â†’ create monthly
+/// obligation â†’ confirm â†’ fulfill â†’ GET list â†’ assert two rows (Fulfilled parent + new Active
 /// child with next_due_date advanced by one month). Complements
 /// <see cref="ObligationEndpointsE2ETests"/> which covers Pending-state transitions.
 /// </summary>
@@ -22,8 +22,7 @@ public class ObligationLifecycleE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5056;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -51,7 +50,7 @@ public class ObligationLifecycleE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);
@@ -91,18 +90,18 @@ public class ObligationLifecycleE2ETests : IAsyncLifetime
         using var oblDoc = JsonDocument.Parse(await oblResp.Content.ReadAsStringAsync());
         var parentId = oblDoc.RootElement.GetProperty("id").GetGuid();
 
-        // Confirm → Active.
+        // Confirm â†’ Active.
         (await authed.PostAsJsonAsync($"/api/obligations/{parentId}/confirm", new { }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Fulfill — should spawn child.
+        // Fulfill â€” should spawn child.
         var fulfillResp = await authed.PostAsJsonAsync($"/api/obligations/{parentId}/fulfill", new
         {
             notes = "ACH ref 99887",
         });
         fulfillResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // GET list for this contract — expect two rows.
+        // GET list for this contract â€” expect two rows.
         var listResp = await authed.GetAsync($"/api/obligations?contract_id={contractId}");
         listResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var listDoc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync());

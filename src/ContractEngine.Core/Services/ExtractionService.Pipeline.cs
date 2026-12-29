@@ -2,6 +2,7 @@ using System.Text.Json;
 using ContractEngine.Core.Defaults;
 using ContractEngine.Core.Enums;
 using ContractEngine.Core.Models;
+using ContractEngine.Core.Observability;
 
 namespace ContractEngine.Core.Services;
 
@@ -41,10 +42,14 @@ public partial class ExtractionService
                 await _docRepo.UpdateAsync(document, cancellationToken);
                 job.RagDocumentId = ragDocId;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 job.Status = ExtractionStatus.Failed;
-                job.ErrorMessage = $"RAG Platform upload failed: {ex.Message}";
+                job.ErrorMessage = $"RAG Platform upload failed: {ErrorSanitizer.Sanitize(ex.Message)}";
                 job.CompletedAt = DateTime.UtcNow;
                 await _jobRepo.UpdateAsync(job, cancellationToken);
                 return (false, null);
@@ -79,18 +84,22 @@ public partial class ExtractionService
             var chatResult = await _ragClient.ChatSyncAsync(promptText, filters, "json", cancellationToken);
 
             var obligations = ExtractionResultParser.Parse(chatResult.Answer, promptType, job);
-            foreach (var obl in obligations)
+            if (obligations.Count > 0)
             {
-                await _obligationRepo.AddAsync(obl, cancellationToken);
+                await _obligationRepo.AddRangeAsync(obligations, cancellationToken);
             }
 
             rawResponses[promptType] = JsonSerializer.SerializeToElement(chatResult.Answer, JsonOptions);
             return new PromptOutcome(Succeeded: true, ObligationsAdded: obligations.Count);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             rawResponses[promptType] = JsonSerializer.SerializeToElement(
-                new { error = ex.Message }, JsonOptions);
+                new { error = ErrorSanitizer.Sanitize(ex.Message) }, JsonOptions);
             return new PromptOutcome(Succeeded: false, ObligationsAdded: 0);
         }
     }

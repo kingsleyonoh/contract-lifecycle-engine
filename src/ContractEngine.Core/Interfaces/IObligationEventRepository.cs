@@ -14,6 +14,12 @@ public interface IObligationEventRepository
     Task AddAsync(ObligationEvent @event, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Batch-inserts immutable obligation events in a single database round-trip (avoids N+1
+    /// writes during archive cascade).
+    /// </summary>
+    Task AddRangeAsync(IReadOnlyCollection<ObligationEvent> events, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Paginated event history for <paramref name="obligationId"/>, newest first via the shared
     /// <c>(CreatedAt, Id)</c> cursor helper. Events don't carry an updated_at field so the cursor
     /// is guaranteed monotonic.

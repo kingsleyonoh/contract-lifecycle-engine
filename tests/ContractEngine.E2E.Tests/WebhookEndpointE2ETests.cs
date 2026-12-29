@@ -15,7 +15,7 @@ namespace ContractEngine.E2E.Tests;
 /// Catches middleware-ordering / rate-limiter / HMAC-verification wiring issues that the
 /// in-process WebApplicationFactory tests miss.
 ///
-/// <para>Port 5062 — next unused port above the Phase 1/2 range (5050–5061 were taken as of Batch
+/// <para>Port 5062 â€” next unused port above the Phase 1/2 range (5050â€“5061 were taken as of Batch
 /// 022). The signing secret is injected via <c>WEBHOOK_SIGNING_SECRET</c> env var; the
 /// <c>WEBHOOK_ENGINE_ENABLED=true</c> flag turns the endpoint on.</para>
 /// </summary>
@@ -26,8 +26,7 @@ public class WebhookEndpointE2ETests : IAsyncLifetime
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5062;
     private const string SigningSecret = "cle_test_webhook_e2e_2026";
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -123,7 +122,7 @@ public class WebhookEndpointE2ETests : IAsyncLifetime
     [Fact]
     public async Task Post_WithValidHmacAndTenantId_Returns202_OverRealKestrel()
     {
-        // Register a tenant via the public endpoint — same pattern the other E2E tests use.
+        // Register a tenant via the public endpoint â€” same pattern the other E2E tests use.
         var reg = await _client!.PostAsJsonAsync("/api/tenants/register", new { name = $"WebhookE2E {Guid.NewGuid()}" });
         reg.StatusCode.Should().Be(HttpStatusCode.Created);
         using var regDoc = JsonDocument.Parse(await reg.Content.ReadAsStringAsync());
@@ -147,10 +146,10 @@ public class WebhookEndpointE2ETests : IAsyncLifetime
         req.Headers.Add("X-Webhook-Signature", $"sha256={signature}");
         req.Headers.Add("X-Tenant-Id", tenantId.ToString());
 
-        var resp = await _client.SendAsync(req);
+        var resp = await _client!.SendAsync(req);
 
         // Even if the document download fails (download URL is invalid), the endpoint still acks
-        // 202 — the webhook was accepted; background retry policy handles the download failure.
+        // 202 â€” the webhook was accepted; background retry policy handles the download failure.
         // The contract row should still be created (Draft status) for humans to review.
         resp.StatusCode.Should().Be(HttpStatusCode.Accepted);
     }
@@ -171,7 +170,7 @@ public class WebhookEndpointE2ETests : IAsyncLifetime
         req.Headers.Add("X-Webhook-Signature", $"sha256={wrongSig}");
         req.Headers.Add("X-Tenant-Id", tenantId.ToString());
 
-        var resp = await _client.SendAsync(req);
+        var resp = await _client!.SendAsync(req);
         resp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 

@@ -173,4 +173,53 @@ public class LocalDocumentStorageTests : IDisposable
         // Second call on a missing file must not throw.
         await storage.DeleteAsync(saved.RelativePath);
     }
+
+    [Fact]
+    public async Task OpenReadAsync_SiblingPrefixTraversal_ThrowsUnauthorizedAccess()
+    {
+        var storage = CreateStorage();
+        var rootName = Path.GetFileName(_root);
+        var siblingDir = _root + "_evil";
+        Directory.CreateDirectory(siblingDir);
+        var siblingFile = Path.Combine(siblingDir, "secret.txt");
+        await File.WriteAllTextAsync(siblingFile, "top secret");
+
+        try
+        {
+            var traversal = $"../{rootName}_evil/secret.txt";
+            var act = () => storage.OpenReadAsync(traversal);
+            await act.Should().ThrowAsync<UnauthorizedAccessException>();
+        }
+        finally
+        {
+            if (Directory.Exists(siblingDir))
+            {
+                Directory.Delete(siblingDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SaveAsync_ExceedingMaxBytes_ThrowsAndCleansUpPartialFile()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["DOCUMENT_STORAGE_PATH"] = _root,
+                ["MAX_REQUEST_BODY_BYTES"] = "64",
+            })
+            .Build();
+        var storage = new LocalDocumentStorage(config, NullLogger<LocalDocumentStorage>.Instance);
+        var tenantId = Guid.NewGuid();
+        var contractId = Guid.NewGuid();
+
+        using var ms = new MemoryStream(new byte[256]);
+        var act = () => storage.SaveAsync(tenantId, contractId, "oversize.pdf", ms);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*maximum allowed size*");
+
+        var targetDir = Path.Combine(_root, tenantId.ToString(), contractId.ToString());
+        Directory.GetFiles(targetDir).Should().BeEmpty("partial oversized writes must be deleted");
+    }
 }

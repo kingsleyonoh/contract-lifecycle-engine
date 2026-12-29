@@ -70,15 +70,9 @@ public sealed class NotificationHubClient : INotificationPublisher
 
         if (!response.IsSuccessStatusCode)
         {
-            string? respBody = null;
-            try
-            {
-                respBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort diagnostics only.
-            }
+            var respBody = await HttpResponseBodyReader
+                .ReadSanitizedErrorSnippetAsync(response.Content, cancellationToken)
+                .ConfigureAwait(false);
 
             _logger.LogWarning(
                 "Notification Hub publish of {EventType} failed with {StatusCode}",

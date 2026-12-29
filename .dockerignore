@@ -21,10 +21,19 @@ tests/
 **/TestResults/
 **/coverage/
 
-# Environment
+# Environment & Secrets
 .env
+.env*
 .env.local
 .env.*.local
+appsettings.Development.json
+appsettings.*.local.json
+**/credentials.json
+**/secrets.json
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
 
 # Documentation
 docs/

@@ -19,8 +19,11 @@ public sealed class LocalDocumentStorage : IDocumentStorage
 {
     private const int MaxFileNameLength = 255;
     private const string DefaultRoot = "data/documents";
+    private const long DefaultMaxFileSizeBytes = 25L * 1024 * 1024;
 
     private readonly string _root;
+    private readonly string _rootWithSeparator;
+    private readonly long _maxFileSizeBytes;
     private readonly ILogger<LocalDocumentStorage> _logger;
 
     public LocalDocumentStorage(IConfiguration configuration, ILogger<LocalDocumentStorage> logger)
@@ -31,6 +34,11 @@ public sealed class LocalDocumentStorage : IDocumentStorage
         // Resolve to absolute so downstream File.* calls don't inherit a racing cwd (tests run in
         // parallel and occasionally mutate Directory.SetCurrentDirectory under us).
         _root = Path.GetFullPath(path);
+        _rootWithSeparator = _root.EndsWith(Path.DirectorySeparatorChar)
+            ? _root
+            : _root + Path.DirectorySeparatorChar;
+        var configuredMax = configuration.GetValue<long?>("MAX_REQUEST_BODY_BYTES");
+        _maxFileSizeBytes = configuredMax is > 0 ? configuredMax.Value : DefaultMaxFileSizeBytes;
     }
 
     /// <summary>Exposed so integration tests can seed files via the same root the service uses.</summary>
@@ -55,13 +63,19 @@ public sealed class LocalDocumentStorage : IDocumentStorage
         var finalName = ResolveCollisionFreeName(directory, safeName);
         var absolutePath = Path.Combine(directory, finalName);
 
-        await using (var fileStream = new FileStream(
-            absolutePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true))
+        long size = 0;
+        try
         {
-            await content.CopyToAsync(fileStream, cancellationToken);
+            await using var fileStream = new FileStream(
+                absolutePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
+            size = await CopyBoundedAsync(content, fileStream, _maxFileSizeBytes, cancellationToken);
+        }
+        catch
+        {
+            TryDeletePartialFile(absolutePath);
+            throw;
         }
 
-        var size = new FileInfo(absolutePath).Length;
         // Store the path RELATIVE to the root so the row survives storage-root relocation.
         var relative = Path.Combine(tenantId.ToString(), contractId.ToString(), finalName)
             .Replace(Path.DirectorySeparatorChar, '/');
@@ -179,11 +193,49 @@ public sealed class LocalDocumentStorage : IDocumentStorage
         var absolute = Path.GetFullPath(Path.Combine(_root, native));
 
         // Guardrail — refuse to traverse outside the root even if a malformed row managed to
-        // encode `..`. Keeps us safe from path-injection via rogue INSERTs.
-        if (!absolute.StartsWith(_root, StringComparison.OrdinalIgnoreCase))
+        // encode `..`. Require the trailing separator on _root so sibling directories with a
+        // shared prefix (e.g. `documents_evil`) cannot bypass the check.
+        if (!absolute.StartsWith(_rootWithSeparator, StringComparison.OrdinalIgnoreCase))
         {
             throw new UnauthorizedAccessException("Document path escapes the storage root");
         }
         return absolute;
+    }
+
+    private static async Task<long> CopyBoundedAsync(
+        Stream source,
+        Stream destination,
+        long maxBytes,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            total += read;
+            if (total > maxBytes)
+            {
+                throw new InvalidOperationException(
+                    $"Document exceeds maximum allowed size of {maxBytes} bytes.");
+            }
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+        return total;
+    }
+
+    private static void TryDeletePartialFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // Best-effort cleanup of partial write.
+        }
     }
 }

@@ -11,9 +11,9 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on dedicated port 5059 and exercises the Batch 021
-/// extraction endpoints end-to-end: register → counterparty → contract → POST /extract →
-/// GET /extraction-jobs → verify job exists with Queued status. Extraction won't actually run
-/// in E2E because RAG is disabled via NoOp stub + JOBS_ENABLED=false — but the trigger + list
+/// extraction endpoints end-to-end: register â†’ counterparty â†’ contract â†’ POST /extract â†’
+/// GET /extraction-jobs â†’ verify job exists with Queued status. Extraction won't actually run
+/// in E2E because RAG is disabled via NoOp stub + JOBS_ENABLED=false â€” but the trigger + list
 /// round-trip works.
 /// </summary>
 public class ExtractionEndpointsE2ETests : IAsyncLifetime
@@ -22,8 +22,7 @@ public class ExtractionEndpointsE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5059;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -51,7 +50,7 @@ public class ExtractionEndpointsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);
@@ -75,7 +74,7 @@ public class ExtractionEndpointsE2ETests : IAsyncLifetime
         using var contractDoc = JsonDocument.Parse(await contractResp.Content.ReadAsStringAsync());
         var contractId = contractDoc.RootElement.GetProperty("id").GetGuid();
 
-        // POST /api/contracts/{id}/extract → 201
+        // POST /api/contracts/{id}/extract â†’ 201
         var extractResp = await authed.PostAsJsonAsync($"/api/contracts/{contractId}/extract", new
         {
             prompt_types = new[] { "payment", "renewal" },
@@ -86,14 +85,14 @@ public class ExtractionEndpointsE2ETests : IAsyncLifetime
         extractDoc.RootElement.GetProperty("status").GetString().Should().Be("queued");
         extractDoc.RootElement.GetProperty("contract_id").GetGuid().Should().Be(contractId);
 
-        // GET /api/extraction-jobs → should contain our job
+        // GET /api/extraction-jobs â†’ should contain our job
         var listResp = await authed.GetAsync("/api/extraction-jobs");
         listResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var listDoc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync());
         var items = listDoc.RootElement.GetProperty("data").EnumerateArray().ToList();
         items.Should().Contain(x => x.GetProperty("id").GetGuid() == jobId);
 
-        // GET /api/extraction-jobs/{id} → detail
+        // GET /api/extraction-jobs/{id} â†’ detail
         var detailResp = await authed.GetAsync($"/api/extraction-jobs/{jobId}");
         detailResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var detailDoc = JsonDocument.Parse(await detailResp.Content.ReadAsStringAsync());

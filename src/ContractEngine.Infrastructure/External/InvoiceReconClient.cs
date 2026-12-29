@@ -66,15 +66,9 @@ public sealed class InvoiceReconClient : IInvoiceReconClient
 
         if (!response.IsSuccessStatusCode)
         {
-            string? respBody = null;
-            try
-            {
-                respBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort diagnostics only.
-            }
+            var respBody = await HttpResponseBodyReader
+                .ReadSanitizedErrorSnippetAsync(response.Content, cancellationToken)
+                .ConfigureAwait(false);
 
             _logger.LogWarning(
                 "Invoice Recon PO create for obligation {ObligationId} failed with {StatusCode}",

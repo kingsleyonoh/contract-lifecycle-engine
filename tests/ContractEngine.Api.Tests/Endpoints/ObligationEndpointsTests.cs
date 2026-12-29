@@ -349,7 +349,7 @@ public class ObligationEndpointsTests : IClassFixture<ObligationEndpointsTestFac
         var contractId = await CreateContractAsync(client, cpId);
         var id = await CreateObligationAsync(client, contractId);
 
-        // Confirm → active.
+        // Confirm â†’ active.
         (await client.PostAsJsonAsync($"/api/obligations/{id}/confirm", new { })).StatusCode
             .Should().Be(HttpStatusCode.OK);
 
@@ -358,7 +358,7 @@ public class ObligationEndpointsTests : IClassFixture<ObligationEndpointsTestFac
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
         doc.RootElement.GetProperty("status").GetString().Should().Be("fulfilled");
 
-        // Only one row for this contract — OneTime doesn't spawn a follow-up.
+        // Only one row for this contract â€” OneTime doesn't spawn a follow-up.
         var listResp = await client.GetAsync($"/api/obligations?contract_id={contractId}");
         using var listDoc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync());
         listDoc.RootElement.GetProperty("data").GetArrayLength().Should().Be(1);
@@ -574,7 +574,7 @@ public class ObligationEndpointsTests : IClassFixture<ObligationEndpointsTestFac
         doc.RootElement.TryGetProperty("data", out var data).Should().BeTrue();
         doc.RootElement.TryGetProperty("pagination", out _).Should().BeTrue();
 
-        // Two events — confirm and waive. Order is repo-default (desc by created_at) since cursor
+        // Two events â€” confirm and waive. Order is repo-default (desc by created_at) since cursor
         // pagination runs desc. Both events must be present regardless of order.
         data.GetArrayLength().Should().Be(2);
         var states = data.EnumerateArray()
@@ -685,8 +685,7 @@ public class ObligationEndpointsTests : IClassFixture<ObligationEndpointsTestFac
 
 public class ObligationEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static ObligationEndpointsTestFactory()
     {
@@ -724,7 +723,7 @@ public class ObligationEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

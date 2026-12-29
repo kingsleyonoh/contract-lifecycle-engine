@@ -63,12 +63,14 @@ public sealed class ExtractionJobRepository : IExtractionJobRepository
         int batchSize,
         CancellationToken cancellationToken = default)
     {
+        var clamped = Math.Clamp(batchSize, 1, 100);
         return await _db.Set<ExtractionJob>()
             .AsNoTracking()
             .IgnoreQueryFilters()
             .Where(j => j.Status == ExtractionStatus.Queued)
             .OrderBy(j => j.CreatedAt)
-            .Take(batchSize)
+            .ThenBy(j => j.Id)
+            .Take(clamped)
             .ToListAsync(cancellationToken);
     }
 }

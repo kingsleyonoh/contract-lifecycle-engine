@@ -167,15 +167,9 @@ public sealed class RagPlatformClient : IRagPlatformClient
             return;
         }
 
-        string? body = null;
-        try
-        {
-            body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            // Best-effort diagnostics only — swallow so we always raise the upstream-status error.
-        }
+        var body = await HttpResponseBodyReader
+            .ReadSanitizedErrorSnippetAsync(response.Content, cancellationToken)
+            .ConfigureAwait(false);
 
         _logger.LogWarning(
             "RAG Platform {Operation} failed with {StatusCode}",

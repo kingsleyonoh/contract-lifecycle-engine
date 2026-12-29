@@ -46,6 +46,8 @@ public sealed class AutoRenewalMonitorCore
 
         foreach (var contract in candidates)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (!contract.AutoRenewal)
             {
                 continue;
@@ -109,6 +111,10 @@ public sealed class AutoRenewalMonitorCore
                         .PublishAsync("contract.renewed", envelope, cancellationToken)
                         .ConfigureAwait(false);
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex,
@@ -118,9 +124,16 @@ public sealed class AutoRenewalMonitorCore
 
                 renewed++;
             }
-            catch (Exception)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
             {
                 errors++;
+                _logger.LogError(ex,
+                    "AutoRenewalMonitor: failed to renew contract {ContractId} (tenant {TenantId})",
+                    contract.Id, contract.TenantId);
             }
         }
 
