@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 
 namespace ContractEngine.Infrastructure.External;
@@ -7,7 +8,7 @@ namespace ContractEngine.Infrastructure.External;
 /// SSRF guard for outbound webhook document downloads. Rejects non-HTTPS URLs (unless explicitly
 /// opted into for local testing), embedded URL credentials, internal/metadata hostnames, and any
 /// literal or DNS-resolved loopback, private (RFC 1918), link-local/IMDS (169.254.0.0/16), CGNAT,
-/// multicast, reserved, or IPv6 ULA/loopback/link-local addresses.
+/// multicast, reserved, or non-public/transition IPv6 addresses.
 /// </summary>
 public sealed class WebhookUrlValidator
 {
@@ -210,6 +211,46 @@ public sealed class WebhookUrlValidator
             return true;
         }
 
+        // ::/96 deprecated IPv4-compatible IPv6 addresses (RFC 4291)
+        if (b[0] == 0 && b[1] == 0 && b[2] == 0 && b[3] == 0
+            && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0
+            && b[8] == 0 && b[9] == 0 && b[10] == 0 && b[11] == 0)
+        {
+            return true;
+        }
+
+        // 2002::/16 6to4 transition prefix (RFC 3056)
+        if (b[0] == 0x20 && b[1] == 0x02)
+        {
+            return true;
+        }
+
+        // 2001:0000::/32 Teredo tunneling prefix (RFC 4380)
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00)
+        {
+            return true;
+        }
+
+        // 2001:db8::/32 documentation prefix (RFC 3849)
+        if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8)
+        {
+            return true;
+        }
+
+        // 100::/64 discard-only prefix (RFC 6666)
+        if (b[0] == 0x01 && b[1] == 0x00
+            && b[2] == 0 && b[3] == 0 && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0)
+        {
+            return true;
+        }
+
+        // 64:ff9b:1::/48 local-use NAT64 translation prefix (RFC 8215)
+        if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B
+            && b[4] == 0x00 && b[5] == 0x01)
+        {
+            return true;
+        }
+
         // 64:ff9b::/96 NAT64 well-known prefix — inspect embedded IPv4 in last 4 bytes.
         if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B
             && b[4] == 0 && b[5] == 0 && b[6] == 0 && b[7] == 0
@@ -219,6 +260,126 @@ public sealed class WebhookUrlValidator
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Creates a <see cref="SocketsHttpHandler.ConnectCallback"/> that closes DNS-rebinding TOCTOU
+    /// windows: resolves DNS once (or parses IP literals directly), rejects blocked hostnames,
+    /// empty address lists, or ANY non-public resolved IP, and connects a TCP <see cref="Socket"/>
+    /// directly to the validated <see cref="IPAddress"/>. <see cref="SocketsHttpHandler"/> preserves
+    /// TLS SNI and the original <c>Host</c> header automatically.
+    /// </summary>
+    public static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> CreateConnectCallback(
+        bool allowPrivateForTesting = false,
+        Func<string, CancellationToken, Task<IPAddress[]>>? dnsResolver = null,
+        Func<IPAddress, int, CancellationToken, ValueTask<Stream>>? socketConnector = null)
+    {
+        var resolver = dnsResolver ?? ResolveHostAddressesAsync;
+        var connector = socketConnector ?? ConnectSocketAsync;
+
+        return async (context, cancellationToken) =>
+        {
+            var rawHost = context.DnsEndPoint.Host;
+            var port = context.DnsEndPoint.Port;
+
+            var host = rawHost?.Trim() ?? string.Empty;
+            if (host.StartsWith('[') && host.EndsWith(']') && host.Length > 2)
+            {
+                host = host[1..^1];
+            }
+
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                throw new InvalidOperationException("Download URL target host is not permitted.");
+            }
+
+            if (!allowPrivateForTesting && IsBlockedHostname(host))
+            {
+                throw new InvalidOperationException("Download URL target host is not permitted.");
+            }
+
+            IPAddress[] resolved;
+            if (IPAddress.TryParse(host, out var literalIp))
+            {
+                resolved = new[] { literalIp };
+            }
+            else
+            {
+                try
+                {
+                    resolved = await resolver(host, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException("Download URL host could not be resolved.", ex);
+                }
+            }
+
+            if (resolved is null || resolved.Length == 0)
+            {
+                throw new InvalidOperationException("Download URL host resolved to no addresses.");
+            }
+
+            var validatedIps = new IPAddress[resolved.Length];
+            for (var i = 0; i < resolved.Length; i++)
+            {
+                var ip = resolved[i];
+                if (!allowPrivateForTesting && IsBlockedIpAddress(ip))
+                {
+                    throw new InvalidOperationException(
+                        "Download URL resolved to a non-public IP address.");
+                }
+
+                validatedIps[i] = ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
+            }
+
+            Exception? lastConnectException = null;
+            foreach (var validatedIp in validatedIps)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    return await connector(validatedIp, port, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastConnectException = ex;
+                }
+            }
+
+            throw lastConnectException
+                ?? new InvalidOperationException("Unable to connect to validated download URL host.");
+        };
+    }
+
+    private static async ValueTask<Stream> ConnectSocketAsync(
+        IPAddress address,
+        int port,
+        CancellationToken cancellationToken)
+    {
+        var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+        {
+            NoDelay = true,
+        };
+
+        try
+        {
+            await socket.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 
     private static Task<IPAddress[]> ResolveHostAddressesAsync(string host, CancellationToken cancellationToken) =>

@@ -21,15 +21,15 @@ using Xunit;
 namespace ContractEngine.Api.Tests.Endpoints;
 
 /// <summary>
-/// WebApplicationFactory tests for <c>POST /api/webhooks/contract-signed</c> (PRD Â§5.6c, Â§8b).
+/// WebApplicationFactory tests for <c>POST /api/webhooks/contract-signed</c> (PRD §5.6c, §8b).
 ///
-/// <para>The endpoint is PUBLIC â€” no <c>X-API-Key</c> header â€” but still multi-tenant: the Webhook
+/// <para>The endpoint is PUBLIC — no <c>X-API-Key</c> header — but still multi-tenant: the Webhook
 /// Engine forwards an <c>X-Tenant-Id</c> header (configured per destination) so the handler knows
 /// which tenant owns the resulting draft contract. Security is enforced by an HMAC-SHA256 signature
 /// over the raw request body keyed on <c>WEBHOOK_SIGNING_SECRET</c>.</para>
 ///
 /// <para>When <c>WEBHOOK_ENGINE_ENABLED=false</c> or the secret is missing, the endpoint returns
-/// 404 â€” matches the pattern used for the tenant registration endpoint so port scanners see no
+/// 404 — matches the pattern used for the tenant registration endpoint so port scanners see no
 /// hint the endpoint exists when the operator has chosen to disable it.</para>
 ///
 /// <para>The <c>IWebhookDocumentDownloader</c> and <c>ExtractionService</c> are substituted so we
@@ -262,7 +262,7 @@ public class WebhookEndpointsTests : IClassFixture<WebhookEndpointsTestFactory>
     [Fact]
     public async Task Post_NonCompletedEvent_Returns202_DoesNotCreateContract()
     {
-        // envelope.voided â†’ parser returns null â†’ endpoint acks (202) to stop retries.
+        // envelope.voided -> parser returns null -> endpoint acks (202) to stop retries.
         var tenant = await _factory.SeedTenantAsync();
         _factory.ResetExtractionTracker();
 

@@ -94,9 +94,8 @@ public sealed class ExtractionProcessorJob : IJob
                     errors++;
                     var sanitizedError = ErrorSanitizer.Sanitize(ex.Message);
                     _logger.LogError(
-                        ex,
-                        "ExtractionProcessorJob: job {JobId} for tenant {TenantId} failed: {Message}",
-                        job.Id, job.TenantId, sanitizedError);
+                        "ExtractionProcessorJob: job {JobId} for tenant {TenantId} failed ({ExceptionType}): {Message}",
+                        job.Id, job.TenantId, ex.GetType().Name, sanitizedError);
 
                     // Mark the job as Failed if the service didn't already.
                     if (job.Status != Core.Enums.ExtractionStatus.Failed)
@@ -117,9 +116,9 @@ public sealed class ExtractionProcessorJob : IJob
                         }
                         catch (Exception updateEx)
                         {
-                            _logger.LogError(updateEx,
-                                "ExtractionProcessorJob: failed to update job {JobId} status",
-                                job.Id);
+                            _logger.LogError(
+                                "ExtractionProcessorJob: failed to update job {JobId} status ({ExceptionType}): {Message}",
+                                job.Id, updateEx.GetType().Name, ErrorSanitizer.Sanitize(updateEx.Message));
                         }
                     }
                 }
@@ -127,7 +126,9 @@ public sealed class ExtractionProcessorJob : IJob
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ExtractionProcessorJob failed: {Message}", ex.Message);
+            _logger.LogError(
+                "ExtractionProcessorJob failed ({ExceptionType}): {Message}",
+                ex.GetType().Name, ErrorSanitizer.Sanitize(ex.Message));
             throw;
         }
 

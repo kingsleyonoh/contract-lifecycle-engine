@@ -70,7 +70,7 @@ public class ForgedApiKeyRateLimitTests : IClassFixture<RateLimitedTestFactory>
             {
                 Content = JsonContent.Create(new { name = $"Forged-{i}-{Guid.NewGuid()}" }),
             };
-            // Each request sends a distinct bogus X-API-Key â€” must NOT mint new rate-limit buckets.
+            // Each request sends a distinct bogus X-API-Key — must NOT mint new rate-limit buckets.
             req.Headers.Add("X-API-Key", $"cle_live_forged_{Guid.NewGuid():N}");
             last = await client.SendAsync(req);
         }
@@ -145,7 +145,7 @@ public class RateLimitedTestFactory : RateLimitedTestFactoryBase
 /// <summary>
 /// Factory for the partition-isolation test: PUBLIC policy generous (so the two registrations
 /// don't exhaust it), READ_100 set low (2) so we can still observe independent buckets if the
-/// partitioning logic were broken â€” but we only assert all four /me calls succeed.
+/// partitioning logic were broken — but we only assert all four /me calls succeed.
 /// </summary>
 public class PartitionedRateLimitedTestFactory : RateLimitedTestFactoryBase
 {
@@ -153,7 +153,7 @@ public class PartitionedRateLimitedTestFactory : RateLimitedTestFactoryBase
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("RATE_LIMIT__PUBLIC", "100");
-        // 3 permits per key Ã— 2 keys = 6 /me requests possible; we only make 2 per key.
+        // 3 permits per key × 2 keys = 6 /me requests possible; we only make 2 per key.
         builder.UseSetting("RATE_LIMIT__READ_100", "3");
         builder.UseSetting("RATE_LIMIT__WRITE_50", "100");
         builder.UseSetting("RATE_LIMIT__WRITE_20", "100");

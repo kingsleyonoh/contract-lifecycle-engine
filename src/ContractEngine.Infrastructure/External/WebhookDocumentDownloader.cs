@@ -49,10 +49,34 @@ public sealed class WebhookDocumentDownloader : IWebhookDocumentDownloader
 
         for (var hop = 0; hop <= MaxRedirects; hop++)
         {
-            var resp = await _http.GetAsync(
-                currentUri,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken).ConfigureAwait(false);
+            HttpResponseMessage resp;
+            try
+            {
+                resp = await _http.GetAsync(
+                    currentUri,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(
+                    "Signed-contract download connection blocked by SSRF guard: {Reason}",
+                    ex.Message);
+                throw new WebhookDownloadException(
+                    StatusCodes.Status400BadRequest,
+                    $"Signed-contract download URL blocked: {ex.Message}",
+                    ex);
+            }
+            catch (HttpRequestException ex) when (ex.InnerException is InvalidOperationException blocked)
+            {
+                _logger.LogWarning(
+                    "Signed-contract download connection blocked by SSRF guard: {Reason}",
+                    blocked.Message);
+                throw new WebhookDownloadException(
+                    StatusCodes.Status400BadRequest,
+                    $"Signed-contract download URL blocked: {blocked.Message}",
+                    blocked);
+            }
 
             if (IsRedirectStatus(resp.StatusCode))
             {

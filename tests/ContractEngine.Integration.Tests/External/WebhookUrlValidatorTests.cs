@@ -29,6 +29,13 @@ public class WebhookUrlValidatorTests
     [InlineData("https://[fe80::1]/file.pdf")]
     [InlineData("https://[::ffff:169.254.169.254]/latest/meta-data/")]
     [InlineData("https://[::ffff:127.0.0.1]/file.pdf")]
+    [InlineData("https://[::127.0.0.1]/file.pdf")]
+    [InlineData("https://[::93.184.216.34]/file.pdf")]
+    [InlineData("https://[2002:7f00:1::1]/file.pdf")]
+    [InlineData("https://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/file.pdf")]
+    [InlineData("https://[64:ff9b:1::127.0.0.1]/file.pdf")]
+    [InlineData("https://[100::1]/file.pdf")]
+    [InlineData("https://[2001:db8::1]/file.pdf")]
     public async Task ValidateAsync_BlocksUnsafeUrlsAndPrivateAddresses(string url)
     {
         var validator = new WebhookUrlValidator(
@@ -38,6 +45,29 @@ public class WebhookUrlValidatorTests
         var act = () => validator.ValidateAsync(url);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("::ffff:127.0.0.1")]
+    [InlineData("::127.0.0.1")]
+    [InlineData("::93.184.216.34")]
+    [InlineData("2002:7f00:0001::1")]
+    [InlineData("2001:0000:4136:e378:8000:63bf:3fff:fdd2")]
+    [InlineData("64:ff9b:1::1")]
+    [InlineData("100::1")]
+    [InlineData("2001:db8::1")]
+    public void IsBlockedIpAddress_BlocksIpv6TransitionAndSpecialRanges(string ip)
+    {
+        WebhookUrlValidator.IsBlockedIpAddress(IPAddress.Parse(ip)).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("93.184.216.34")]
+    [InlineData("2606:2800:220:1:248:1893:25c8:1946")]
+    [InlineData("2001:4860:4860::8888")]
+    public void IsBlockedIpAddress_AllowsPublicIpv4AndIpv6Addresses(string ip)
+    {
+        WebhookUrlValidator.IsBlockedIpAddress(IPAddress.Parse(ip)).Should().BeFalse();
     }
 
     [Fact]

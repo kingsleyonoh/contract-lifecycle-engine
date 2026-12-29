@@ -28,7 +28,21 @@ public static partial class ErrorSanitizer
         cleaned = UrlQueryRegex().Replace(cleaned, "$1?[REDACTED]");
         cleaned = BearerTokenRegex().Replace(cleaned, "$1 [REDACTED]");
         cleaned = KnownApiKeyRegex().Replace(cleaned, Redacted);
-        cleaned = KeyValueSecretRegex().Replace(cleaned, "$1$2[REDACTED]");
+        cleaned = KeyValueSecretRegex().Replace(cleaned, static match =>
+        {
+            var prefix = $"{match.Groups["q1"].Value}{match.Groups["key"].Value}{match.Groups["q1"].Value}{match.Groups["sep"].Value}";
+            if (match.Groups["dq"].Success)
+            {
+                return $"{prefix}\"{Redacted}\"";
+            }
+
+            if (match.Groups["sq"].Success)
+            {
+                return $"{prefix}'{Redacted}'";
+            }
+
+            return $"{prefix}{Redacted}";
+        });
 
         cleaned = cleaned.Replace("\r", " ").Replace("\n", " ").Trim();
 
@@ -40,12 +54,12 @@ public static partial class ErrorSanitizer
         return cleaned;
     }
 
-    // https://user:pass@host -> https://[REDACTED]@host
-    [GeneratedRegex(@"(https?://)([^/\s@]+)@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // Any URI scheme with userinfo (https://, postgres://, nats://, redis://:pass@host, etc.)
+    [GeneratedRegex(@"([a-z][a-z0-9+.-]*://)([^/\s@""'<>?#]+)@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlUserInfoRegex();
 
-    // https://host/path?sig=abc&token=xyz -> https://host/path?[REDACTED]
-    [GeneratedRegex(@"(https?://[^\s?#]+)\?[^\s""'<>)]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // Any URI scheme with query string (https://host/path?sig=abc, postgres://host/db?password=xyz)
+    [GeneratedRegex(@"([a-z][a-z0-9+.-]*://[^\s?#""'<>]+)\?[^\s""'<>)]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlQueryRegex();
 
     // Bearer / Basic auth tokens
@@ -56,9 +70,10 @@ public static partial class ErrorSanitizer
     [GeneratedRegex(@"\b(?:cle_(?:live|test)_[A-Za-z0-9]+|sk-[A-Za-z0-9_\-]{12,}|ghp_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,})\b", RegexOptions.CultureInvariant)]
     private static partial Regex KnownApiKeyRegex();
 
-    // Connection strings and key=value / key: value secrets (Password=..., api_key=..., etc.)
+    // Connection strings, key=value / key: value, and JSON secrets including compound keys
+    // (client_secret, webhook_secret, api_key, access_token, Password=..., {"webhook_secret":"bar"}).
     [GeneratedRegex(
-        @"\b(password|pwd|api[_-]?key|x-api-key|x-tenant-api-key|x-webhook-signature|secret|token|authorization|credential)\b(\s*[=:]\s*)([^\s;,""'}\]]+)",
+        @"(?<q1>[""']?)\b(?<key>[A-Za-z0-9_-]*(?:password|pwd|passphrase|api[_-]?key|secret|token|authorization|credentials?|webhook[_-]?signature))\b\k<q1>(?<sep>\s*[=:]\s*)(?:""(?<dq>(?:[^""\\]|\\.)*)""|'(?<sq>(?:[^'\\]|\\.)*)'|(?<uq>[^\s;,""'}\]]+))",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex KeyValueSecretRegex();
 }

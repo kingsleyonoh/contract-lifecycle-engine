@@ -153,9 +153,9 @@ public sealed class NotificationHubTemplateSeeder
             catch (Exception ex)
             {
                 failures++;
-                _logger.LogError(ex,
-                    "Template '{Type}' threw on POST — {Message}",
-                    type, ErrorSanitizer.Sanitize(ex.Message));
+                _logger.LogError(
+                    "Template '{Type}' threw {ExceptionType} on POST — {Message}",
+                    type, ex.GetType().Name, ErrorSanitizer.Sanitize(ex.Message));
             }
         }
 

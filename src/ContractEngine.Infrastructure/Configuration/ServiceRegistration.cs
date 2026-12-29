@@ -1,3 +1,4 @@
+using System.Net;
 using ContractEngine.Core.Abstractions;
 using ContractEngine.Core.Interfaces;
 using ContractEngine.Core.Services;
@@ -266,19 +267,40 @@ public static class ServiceRegistration
 
     /// <summary>
     /// Wires the inbound Webhook Engine signed-contract downloader (PRD §5.6c). Disables auto
-    /// redirects on the primary handler so <see cref="WebhookDocumentDownloader"/> validates every
-    /// redirect hop against SSRF rules before following.
+    /// redirects and attaches a DNS-pinning <see cref="SocketsHttpHandler.ConnectCallback"/> so
+    /// every initial connection, redirect hop, and retry validates resolved IPs at TCP connect time.
     /// </summary>
     private static void AddWebhookEngine(IServiceCollection services, IConfiguration configuration)
     {
+        var allowPrivate = IsFlagEnabled(configuration, "WEBHOOK_ALLOW_PRIVATE_DOWNLOAD_URLS");
         services
             .AddHttpClient<IWebhookDocumentDownloader, WebhookDocumentDownloader>(client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(60);
             })
-            .ConfigurePrimaryHttpMessageHandler(CreateHardenedHttpHandler)
-            .AddResilienceHandler("webhook-downloader", ConfigureEcosystemResilience);
+            .ConfigurePrimaryHttpMessageHandler(() => CreateWebhookDownloadHttpHandler(allowPrivate))
+            .AddResilienceHandler("webhook-downloader", ConfigureWebhookDownloaderResilience);
     }
+
+    /// <summary>
+    /// Hardened primary HTTP handler for <see cref="WebhookDocumentDownloader"/>: disables automatic
+    /// redirects, caps TCP connect timeout, bounds pooled connection lifetime, and installs a
+    /// DNS-pinning <see cref="SocketsHttpHandler.ConnectCallback"/> that resolves DNS once, rejects
+    /// empty or non-public address lists, and connects directly to a validated <see cref="IPAddress"/>.
+    /// </summary>
+    public static SocketsHttpHandler CreateWebhookDownloadHttpHandler(
+        bool allowPrivateForTesting = false,
+        Func<string, CancellationToken, Task<IPAddress[]>>? dnsResolver = null,
+        Func<IPAddress, int, CancellationToken, ValueTask<Stream>>? socketConnector = null) => new()
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        ConnectCallback = WebhookUrlValidator.CreateConnectCallback(
+            allowPrivateForTesting,
+            dnsResolver,
+            socketConnector),
+    };
 
     /// <summary>
     /// Hardened primary HTTP handler shared by all outbound ecosystem clients: disables automatic
@@ -319,6 +341,41 @@ public static class ServiceRegistration
 
         return uri;
     }
+
+    private static void ConfigureWebhookDownloaderResilience(ResiliencePipelineBuilder<HttpResponseMessage> builder)
+    {
+        var retryOptions = new HttpRetryStrategyOptions
+        {
+            MaxRetryAttempts = 3,
+            Delay = TimeSpan.FromSeconds(1),
+            BackoffType = DelayBackoffType.Exponential,
+            UseJitter = false,
+        };
+        var defaultRetryShouldHandle = retryOptions.ShouldHandle;
+        retryOptions.ShouldHandle = args =>
+            IsSsrfBlockedException(args.Outcome.Exception)
+                ? ValueTask.FromResult(false)
+                : defaultRetryShouldHandle(args);
+        builder.AddRetry(retryOptions);
+
+        var breakerOptions = new HttpCircuitBreakerStrategyOptions
+        {
+            FailureRatio = 1.0,
+            MinimumThroughput = 5,
+            BreakDuration = TimeSpan.FromSeconds(30),
+            SamplingDuration = TimeSpan.FromSeconds(30),
+        };
+        var defaultBreakerShouldHandle = breakerOptions.ShouldHandle;
+        breakerOptions.ShouldHandle = args =>
+            IsSsrfBlockedException(args.Outcome.Exception)
+                ? ValueTask.FromResult(false)
+                : defaultBreakerShouldHandle(args);
+        builder.AddCircuitBreaker(breakerOptions);
+    }
+
+    private static bool IsSsrfBlockedException(Exception? ex) =>
+        ex is InvalidOperationException
+        || (ex is HttpRequestException hre && hre.InnerException is InvalidOperationException);
 
     /// <summary>
     /// Shared resilience configuration for ecosystem HTTP clients — retry 3× exponential 1s → 3s → 9s

@@ -58,9 +58,10 @@ public sealed class ExceptionHandlingMiddleware
     {
         var (status, code, message, details) = Map(ex);
 
-        _logger.LogError(ex,
-            "Unhandled exception {ExceptionType} mapped to {StatusCode} {ErrorCode} for {Method} {Path}",
-            ex.GetType().Name, status, code, context.Request.Method, context.Request.Path);
+        _logger.LogError(
+            "Unhandled exception {ExceptionType} mapped to {StatusCode} {ErrorCode} for {Method} {Path}: {Message}",
+            ex.GetType().Name, status, code, context.Request.Method, context.Request.Path,
+            ErrorSanitizer.Sanitize(ex.Message));
 
         if (context.Response.HasStarted)
         {
