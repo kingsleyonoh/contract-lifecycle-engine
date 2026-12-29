@@ -201,7 +201,7 @@ public class ExtractionEndpointsTests : IClassFixture<ExtractionEndpointsTestFac
             $"/api/extraction-jobs/{jobId}/retry",
             new StringContent("{}", Encoding.UTF8, "application/json"));
 
-        // InvalidOperationException → 409 (CONFLICT) via middleware
+        // InvalidOperationException â†’ 409 (CONFLICT) via middleware
         resp.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
@@ -278,8 +278,7 @@ public class ExtractionEndpointsTests : IClassFixture<ExtractionEndpointsTestFac
 
 public class ExtractionEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static ExtractionEndpointsTestFactory()
     {
@@ -317,7 +316,7 @@ public class ExtractionEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

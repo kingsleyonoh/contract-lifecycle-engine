@@ -134,6 +134,8 @@ public partial class ExtractionService
 
         foreach (var promptType in job.PromptTypes)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (AlreadyProcessedSuccessfully(rawResponses, promptType))
             {
                 successCount++;

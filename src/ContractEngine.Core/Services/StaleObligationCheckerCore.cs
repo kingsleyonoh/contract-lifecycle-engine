@@ -29,6 +29,8 @@ public sealed class StaleObligationCheckerCore
 
         foreach (var obligation in stale)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             _logger.LogWarning(
                 "Stale obligation detected: {ObligationId} (tenant={TenantId}, " +
                 "status={Status}, next_due_date={NextDueDate}, contract={ContractId})",

@@ -126,6 +126,13 @@ public sealed class CounterpartyService
         return _repository.GetContractCountAsync(counterpartyId, cancellationToken);
     }
 
+    public Task<IReadOnlyDictionary<Guid, int>> GetContractCountsAsync(
+        IReadOnlyCollection<Guid> counterpartyIds,
+        CancellationToken cancellationToken = default)
+    {
+        return _repository.CountByCounterpartyIdsAsync(counterpartyIds, cancellationToken);
+    }
+
     private Guid RequireTenantId()
     {
         if (!_tenantContext.IsResolved || _tenantContext.TenantId is null)

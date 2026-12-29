@@ -14,7 +14,7 @@ using Xunit;
 namespace ContractEngine.Api.Tests.Endpoints;
 
 /// <summary>
-/// Tests for <c>GET /api/tenants/me</c> and <c>PATCH /api/tenants/me</c> (PRD §8b). Boots
+/// Tests for <c>GET /api/tenants/me</c> and <c>PATCH /api/tenants/me</c> (PRD Â§8b). Boots
 /// Program.cs via <see cref="WebApplicationFactory{Program}"/> so the real
 /// <c>TenantResolutionMiddleware</c> exercises the 401/200 split, then asserts on the full
 /// response envelope.
@@ -88,7 +88,7 @@ public class TenantMeEndpointsTests : IClassFixture<TenantMeTestFactory>
         doc.RootElement.GetProperty("id").GetGuid().Should().Be(id);
         doc.RootElement.GetProperty("name").GetString().Should().Be(newName);
         doc.RootElement.GetProperty("default_timezone").GetString().Should().Be("Europe/Berlin");
-        // Currency wasn't in the patch body — must remain unchanged.
+        // Currency wasn't in the patch body â€” must remain unchanged.
         doc.RootElement.GetProperty("default_currency").GetString().Should().Be("USD");
     }
 
@@ -151,7 +151,7 @@ public class TenantMeEndpointsTests : IClassFixture<TenantMeTestFactory>
         using var beforeDoc = JsonDocument.Parse(await before.Content.ReadAsStringAsync());
         var updatedAtBefore = beforeDoc.RootElement.GetProperty("updated_at").GetDateTime();
 
-        // Small sleep so the timestamps are distinguishable — Postgres timestamptz has
+        // Small sleep so the timestamps are distinguishable â€” Postgres timestamptz has
         // microsecond precision, but depending on host clock drift we want headroom.
         await Task.Delay(50);
 
@@ -190,8 +190,7 @@ public class TenantMeEndpointsTests : IClassFixture<TenantMeTestFactory>
 /// </summary>
 public class TenantMeTestFactory : WebApplicationFactory<Program>
 {
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static TenantMeTestFactory()
     {
@@ -230,7 +229,7 @@ public class TenantMeTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

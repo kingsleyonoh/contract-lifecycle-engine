@@ -1,3 +1,4 @@
+using System.Net;
 using ContractEngine.Core.Abstractions;
 using ContractEngine.Core.Interfaces;
 using ContractEngine.Core.Services;
@@ -143,45 +144,22 @@ public static class ServiceRegistration
     /// </summary>
     private static void AddRagPlatformClient(IServiceCollection services, IConfiguration configuration)
     {
-        var ragEnabled = configuration.GetValue("RAG_PLATFORM_ENABLED", defaultValue: false);
-        if (!ragEnabled)
+        if (!IsFlagEnabled(configuration, "RAG_PLATFORM_ENABLED"))
         {
             services.AddSingleton<IRagPlatformClient, NoOpRagPlatformClient>();
             return;
         }
 
-        var baseUrl = configuration.GetValue<string>("RAG_PLATFORM_URL")
-            ?? throw new InvalidOperationException(
-                "RAG_PLATFORM_URL is required when RAG_PLATFORM_ENABLED=true.");
+        var baseUri = RequireHttpUri(configuration, "RAG_PLATFORM_URL", "RAG_PLATFORM_ENABLED");
 
         services
             .AddHttpClient<IRagPlatformClient, RagPlatformClient>(client =>
             {
-                client.BaseAddress = new Uri(baseUrl);
+                client.BaseAddress = baseUri;
                 client.Timeout = TimeSpan.FromSeconds(30);
             })
-            .AddResilienceHandler("rag-platform", builder =>
-            {
-                // Retry budget: 3 attempts at 1s → 3s → 9s exponential (matches PRD §5.6a).
-                builder.AddRetry(new HttpRetryStrategyOptions
-                {
-                    MaxRetryAttempts = 3,
-                    Delay = TimeSpan.FromSeconds(1),
-                    BackoffType = DelayBackoffType.Exponential,
-                    UseJitter = false,
-                });
-
-                // Circuit breaker: open after 5 consecutive failures, stay open for 30s.
-                // FailureRatio=1.0 + MinimumThroughput=5 encodes "5 in a row" without a sliding-window
-                // percentage — simpler reasoning for a low-traffic integration.
-                builder.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
-                {
-                    FailureRatio = 1.0,
-                    MinimumThroughput = 5,
-                    BreakDuration = TimeSpan.FromSeconds(30),
-                    SamplingDuration = TimeSpan.FromSeconds(30),
-                });
-            });
+            .ConfigurePrimaryHttpMessageHandler(CreateHardenedHttpHandler)
+            .AddResilienceHandler("rag-platform", ConfigureEcosystemResilience);
     }
 
     /// <summary>
@@ -191,23 +169,21 @@ public static class ServiceRegistration
     /// </summary>
     private static void AddNotificationHub(IServiceCollection services, IConfiguration configuration)
     {
-        var enabled = configuration.GetValue("NOTIFICATION_HUB_ENABLED", defaultValue: false);
-        if (!enabled)
+        if (!IsFlagEnabled(configuration, "NOTIFICATION_HUB_ENABLED"))
         {
             services.AddSingleton<INotificationPublisher, NoOpNotificationPublisher>();
             return;
         }
 
-        var baseUrl = configuration.GetValue<string>("NOTIFICATION_HUB_URL")
-            ?? throw new InvalidOperationException(
-                "NOTIFICATION_HUB_URL is required when NOTIFICATION_HUB_ENABLED=true.");
+        var baseUri = RequireHttpUri(configuration, "NOTIFICATION_HUB_URL", "NOTIFICATION_HUB_ENABLED");
 
         services
             .AddHttpClient<INotificationPublisher, NotificationHubClient>(client =>
             {
-                client.BaseAddress = new Uri(baseUrl);
+                client.BaseAddress = baseUri;
                 client.Timeout = TimeSpan.FromSeconds(30);
             })
+            .ConfigurePrimaryHttpMessageHandler(CreateHardenedHttpHandler)
             .AddResilienceHandler("notification-hub", ConfigureEcosystemResilience);
     }
 
@@ -218,23 +194,21 @@ public static class ServiceRegistration
     /// </summary>
     private static void AddWorkflowEngine(IServiceCollection services, IConfiguration configuration)
     {
-        var enabled = configuration.GetValue("WORKFLOW_ENGINE_ENABLED", defaultValue: false);
-        if (!enabled)
+        if (!IsFlagEnabled(configuration, "WORKFLOW_ENGINE_ENABLED"))
         {
             services.AddSingleton<IWorkflowTrigger, NoOpWorkflowTrigger>();
             return;
         }
 
-        var baseUrl = configuration.GetValue<string>("WORKFLOW_ENGINE_URL")
-            ?? throw new InvalidOperationException(
-                "WORKFLOW_ENGINE_URL is required when WORKFLOW_ENGINE_ENABLED=true.");
+        var baseUri = RequireHttpUri(configuration, "WORKFLOW_ENGINE_URL", "WORKFLOW_ENGINE_ENABLED");
 
         services
             .AddHttpClient<IWorkflowTrigger, WorkflowEngineClient>(client =>
             {
-                client.BaseAddress = new Uri(baseUrl);
+                client.BaseAddress = baseUri;
                 client.Timeout = TimeSpan.FromSeconds(30);
             })
+            .ConfigurePrimaryHttpMessageHandler(CreateHardenedHttpHandler)
             .AddResilienceHandler("workflow-engine", ConfigureEcosystemResilience);
     }
 
@@ -245,23 +219,21 @@ public static class ServiceRegistration
     /// </summary>
     private static void AddInvoiceRecon(IServiceCollection services, IConfiguration configuration)
     {
-        var enabled = configuration.GetValue("INVOICE_RECON_ENABLED", defaultValue: false);
-        if (!enabled)
+        if (!IsFlagEnabled(configuration, "INVOICE_RECON_ENABLED"))
         {
             services.AddSingleton<IInvoiceReconClient, NoOpInvoiceReconClient>();
             return;
         }
 
-        var baseUrl = configuration.GetValue<string>("INVOICE_RECON_URL")
-            ?? throw new InvalidOperationException(
-                "INVOICE_RECON_URL is required when INVOICE_RECON_ENABLED=true.");
+        var baseUri = RequireHttpUri(configuration, "INVOICE_RECON_URL", "INVOICE_RECON_ENABLED");
 
         services
             .AddHttpClient<IInvoiceReconClient, InvoiceReconClient>(client =>
             {
-                client.BaseAddress = new Uri(baseUrl);
+                client.BaseAddress = baseUri;
                 client.Timeout = TimeSpan.FromSeconds(30);
             })
+            .ConfigurePrimaryHttpMessageHandler(CreateHardenedHttpHandler)
             .AddResilienceHandler("invoice-recon", ConfigureEcosystemResilience);
     }
 
@@ -272,44 +244,138 @@ public static class ServiceRegistration
     /// </summary>
     private static void AddComplianceLedger(IServiceCollection services, IConfiguration configuration)
     {
-        var enabled = configuration.GetValue("COMPLIANCE_LEDGER_ENABLED", defaultValue: false);
-        if (!enabled)
+        if (!IsFlagEnabled(configuration, "COMPLIANCE_LEDGER_ENABLED"))
         {
             services.AddSingleton<IComplianceEventPublisher, NoOpCompliancePublisher>();
             return;
         }
 
-        var natsUrl = configuration.GetValue<string>("NATS_URL")
-            ?? throw new InvalidOperationException(
+        var natsUrl = configuration.GetValue<string>("NATS_URL");
+        if (string.IsNullOrWhiteSpace(natsUrl))
+        {
+            throw new InvalidOperationException(
                 "NATS_URL is required when COMPLIANCE_LEDGER_ENABLED=true.");
+        }
 
         // Singleton: the connection is expensive to establish and maintains its own reconnect loop.
         // ComplianceLedgerNatsPublisher is IDisposable — the host disposes it during shutdown.
         services.AddSingleton<IComplianceEventPublisher>(sp =>
             new ComplianceLedgerNatsPublisher(
-                natsUrl,
+                natsUrl.Trim(),
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<ComplianceLedgerNatsPublisher>>()));
     }
 
     /// <summary>
-    /// Wires the inbound Webhook Engine signed-contract downloader (PRD §5.6c). The downloader
-    /// always registers (the endpoint handles its own enabled/disabled gate by returning 404 when
-    /// the feature flag is off), so the typed <see cref="HttpClient"/> + resilience pipeline is
-    /// available any time the Webhook Engine flag is flipped on without a rebuild.
-    ///
-    /// <para>No base URL — the URL comes from the webhook payload itself (signed and time-limited
-    /// by DocuSign / PandaDoc). 60s timeout handles larger signed PDFs while staying well inside
-    /// the webhook-engine ack window.</para>
+    /// Wires the inbound Webhook Engine signed-contract downloader (PRD §5.6c). Disables auto
+    /// redirects and attaches a DNS-pinning <see cref="SocketsHttpHandler.ConnectCallback"/> so
+    /// every initial connection, redirect hop, and retry validates resolved IPs at TCP connect time.
     /// </summary>
     private static void AddWebhookEngine(IServiceCollection services, IConfiguration configuration)
     {
+        var allowPrivate = IsFlagEnabled(configuration, "WEBHOOK_ALLOW_PRIVATE_DOWNLOAD_URLS");
         services
             .AddHttpClient<IWebhookDocumentDownloader, WebhookDocumentDownloader>(client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(60);
             })
-            .AddResilienceHandler("webhook-downloader", ConfigureEcosystemResilience);
+            .ConfigurePrimaryHttpMessageHandler(() => CreateWebhookDownloadHttpHandler(allowPrivate))
+            .AddResilienceHandler("webhook-downloader", ConfigureWebhookDownloaderResilience);
     }
+
+    /// <summary>
+    /// Hardened primary HTTP handler for <see cref="WebhookDocumentDownloader"/>: disables automatic
+    /// redirects, caps TCP connect timeout, bounds pooled connection lifetime, and installs a
+    /// DNS-pinning <see cref="SocketsHttpHandler.ConnectCallback"/> that resolves DNS once, rejects
+    /// empty or non-public address lists, and connects directly to a validated <see cref="IPAddress"/>.
+    /// </summary>
+    public static SocketsHttpHandler CreateWebhookDownloadHttpHandler(
+        bool allowPrivateForTesting = false,
+        Func<string, CancellationToken, Task<IPAddress[]>>? dnsResolver = null,
+        Func<IPAddress, int, CancellationToken, ValueTask<Stream>>? socketConnector = null) => new()
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        ConnectCallback = WebhookUrlValidator.CreateConnectCallback(
+            allowPrivateForTesting,
+            dnsResolver,
+            socketConnector),
+    };
+
+    /// <summary>
+    /// Hardened primary HTTP handler shared by all outbound ecosystem clients: disables automatic
+    /// redirects (prevents API-key leakage and SSRF redirect bypasses), caps TCP connect timeout,
+    /// and bounds pooled connection lifetime for DNS rotation without socket exhaustion.
+    /// </summary>
+    private static SocketsHttpHandler CreateHardenedHttpHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    };
+
+    /// <summary>
+    /// Strict fail-closed feature-flag parser: returns <c>true</c> ONLY when the config value
+    /// parses as boolean <c>true</c>. Missing, blank, or malformed values fail closed to <c>false</c>.
+    /// </summary>
+    internal static bool IsFlagEnabled(IConfiguration configuration, string key)
+    {
+        var raw = configuration[key];
+        return !string.IsNullOrWhiteSpace(raw) && bool.TryParse(raw.Trim(), out var parsed) && parsed;
+    }
+
+    private static Uri RequireHttpUri(IConfiguration configuration, string urlKey, string flagKey)
+    {
+        var raw = configuration[urlKey];
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            throw new InvalidOperationException($"{urlKey} is required when {flagKey}=true.");
+        }
+
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                $"{urlKey} must be a valid absolute http/https URI when {flagKey}=true.");
+        }
+
+        return uri;
+    }
+
+    private static void ConfigureWebhookDownloaderResilience(ResiliencePipelineBuilder<HttpResponseMessage> builder)
+    {
+        var retryOptions = new HttpRetryStrategyOptions
+        {
+            MaxRetryAttempts = 3,
+            Delay = TimeSpan.FromSeconds(1),
+            BackoffType = DelayBackoffType.Exponential,
+            UseJitter = false,
+        };
+        var defaultRetryShouldHandle = retryOptions.ShouldHandle;
+        retryOptions.ShouldHandle = args =>
+            IsSsrfBlockedException(args.Outcome.Exception)
+                ? ValueTask.FromResult(false)
+                : defaultRetryShouldHandle(args);
+        builder.AddRetry(retryOptions);
+
+        var breakerOptions = new HttpCircuitBreakerStrategyOptions
+        {
+            FailureRatio = 1.0,
+            MinimumThroughput = 5,
+            BreakDuration = TimeSpan.FromSeconds(30),
+            SamplingDuration = TimeSpan.FromSeconds(30),
+        };
+        var defaultBreakerShouldHandle = breakerOptions.ShouldHandle;
+        breakerOptions.ShouldHandle = args =>
+            IsSsrfBlockedException(args.Outcome.Exception)
+                ? ValueTask.FromResult(false)
+                : defaultBreakerShouldHandle(args);
+        builder.AddCircuitBreaker(breakerOptions);
+    }
+
+    private static bool IsSsrfBlockedException(Exception? ex) =>
+        ex is InvalidOperationException
+        || (ex is HttpRequestException hre && hre.InnerException is InvalidOperationException);
 
     /// <summary>
     /// Shared resilience configuration for ecosystem HTTP clients — retry 3× exponential 1s → 3s → 9s

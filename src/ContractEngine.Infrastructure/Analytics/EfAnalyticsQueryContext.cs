@@ -26,6 +26,70 @@ public sealed class EfAnalyticsQueryContext : IAnalyticsQueryContext
         _db = db;
     }
 
+    public async Task<DashboardStats> GetDashboardStatsAsync(
+        DateOnly today,
+        CancellationToken cancellationToken = default)
+    {
+        var plus7 = today.AddDays(7);
+        var plus30 = today.AddDays(30);
+        var plus90 = today.AddDays(90);
+
+        // Consolidate 2 contract counts into 1 grouped aggregate SQL query.
+        var contractCounts = await _db.Contracts
+            .AsNoTracking()
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Active = g.Count(c => c.Status == ContractStatus.Active),
+                Expiring90d = g.Count(c =>
+                    c.EndDate != null
+                    && c.EndDate >= today
+                    && c.EndDate <= plus90
+                    && (c.Status == ContractStatus.Active || c.Status == ContractStatus.Expiring)),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // Consolidate 4 obligation counts into 1 grouped aggregate SQL query.
+        var obligationCounts = await _db.Obligations
+            .AsNoTracking()
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Pending = g.Count(o => o.Status == ObligationStatus.Pending),
+                Overdue = g.Count(o => o.Status == ObligationStatus.Overdue),
+                Upcoming7d = g.Count(o =>
+                    o.NextDueDate != null
+                    && o.NextDueDate >= today
+                    && o.NextDueDate <= plus7
+                    && o.Status != ObligationStatus.Fulfilled
+                    && o.Status != ObligationStatus.Waived
+                    && o.Status != ObligationStatus.Dismissed
+                    && o.Status != ObligationStatus.Expired),
+                Upcoming30d = g.Count(o =>
+                    o.NextDueDate != null
+                    && o.NextDueDate >= today
+                    && o.NextDueDate <= plus30
+                    && o.Status != ObligationStatus.Fulfilled
+                    && o.Status != ObligationStatus.Waived
+                    && o.Status != ObligationStatus.Dismissed
+                    && o.Status != ObligationStatus.Expired),
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var unacknowledgedAlerts = await _db.DeadlineAlerts
+            .AsNoTracking()
+            .CountAsync(a => !a.Acknowledged, cancellationToken);
+
+        return new DashboardStats(
+            ActiveContracts: contractCounts?.Active ?? 0,
+            PendingObligations: obligationCounts?.Pending ?? 0,
+            OverdueCount: obligationCounts?.Overdue ?? 0,
+            UpcomingDeadlines7d: obligationCounts?.Upcoming7d ?? 0,
+            UpcomingDeadlines30d: obligationCounts?.Upcoming30d ?? 0,
+            ExpiringContracts90d: contractCounts?.Expiring90d ?? 0,
+            UnacknowledgedAlerts: unacknowledgedAlerts);
+    }
+
     public Task<int> CountContractsAsync(
         Expression<Func<Contract, bool>> predicate,
         CancellationToken cancellationToken = default) =>

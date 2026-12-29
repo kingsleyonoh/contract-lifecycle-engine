@@ -13,7 +13,7 @@ namespace ContractEngine.Api.Tests.Endpoints;
 
 /// <summary>
 /// WebApplicationFactory-driven tests for the health endpoints (Batch 017). All three endpoints
-/// are PUBLIC — no API key required — and are exempt from the rate limiter. Each test omits the
+/// are PUBLIC â€” no API key required â€” and are exempt from the rate limiter. Each test omits the
 /// <c>X-API-Key</c> header to verify that.
 /// </summary>
 [Collection(WebApplicationCollection.Name)]
@@ -73,7 +73,7 @@ public class HealthEndpointsTests : IClassFixture<HealthEndpointsTestFactory>
     }
 
     // Batch 026 security-audit finding H: the public-safe /health/basic endpoint MUST return
-    // a neutral { status } body only — no topology, no integration flags, no DB latency. That
+    // a neutral { status } body only â€” no topology, no integration flags, no DB latency. That
     // guarantee is what makes it safe to point external uptime monitors / load balancers at.
     [Fact]
     public async Task HealthBasic_WithoutApiKey_Returns200WithStatusOnly_NoTopology()
@@ -88,7 +88,7 @@ public class HealthEndpointsTests : IClassFixture<HealthEndpointsTestFactory>
         root.GetProperty("status").GetString().Should().Be("ready");
 
         // Guard: must NOT leak topology. Any of these properties appearing here would make
-        // /health/basic a direct fingerprint source — the whole point of this endpoint is that
+        // /health/basic a direct fingerprint source â€” the whole point of this endpoint is that
         // it reveals nothing beyond up/down.
         root.TryGetProperty("integrations", out _).Should().BeFalse();
         root.TryGetProperty("database", out _).Should().BeFalse();
@@ -101,8 +101,7 @@ public class HealthEndpointsTests : IClassFixture<HealthEndpointsTestFactory>
 
 public class HealthEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static HealthEndpointsTestFactory()
     {
@@ -140,7 +139,7 @@ public class HealthEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

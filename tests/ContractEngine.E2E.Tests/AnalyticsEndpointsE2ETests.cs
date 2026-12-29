@@ -11,8 +11,8 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on dedicated port 5058 and exercises the Batch 017
-/// analytics + health endpoints end-to-end: register → counterparty → contract → obligation →
-/// GET /api/analytics/dashboard → verify pending_obligations incremented, plus /health/db and
+/// analytics + health endpoints end-to-end: register â†’ counterparty â†’ contract â†’ obligation â†’
+/// GET /api/analytics/dashboard â†’ verify pending_obligations incremented, plus /health/db and
 /// /health/ready round-trips through the real middleware pipeline.
 /// </summary>
 public class AnalyticsEndpointsE2ETests : IAsyncLifetime
@@ -21,8 +21,7 @@ public class AnalyticsEndpointsE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5058;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -50,7 +49,7 @@ public class AnalyticsEndpointsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);
@@ -83,20 +82,20 @@ public class AnalyticsEndpointsE2ETests : IAsyncLifetime
         });
         oblResp.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        // GET /api/analytics/dashboard — we just created one pending obligation.
+        // GET /api/analytics/dashboard â€” we just created one pending obligation.
         var dashResp = await authed.GetAsync("/api/analytics/dashboard");
         dashResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var dashDoc = JsonDocument.Parse(await dashResp.Content.ReadAsStringAsync());
         dashDoc.RootElement.GetProperty("pending_obligations").GetInt32().Should().BeGreaterOrEqualTo(1);
 
         // /health/db without auth.
-        var healthDbResp = await _client.GetAsync("/health/db");
+        var healthDbResp = await _client!.GetAsync("/health/db");
         healthDbResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var healthDbDoc = JsonDocument.Parse(await healthDbResp.Content.ReadAsStringAsync());
         healthDbDoc.RootElement.GetProperty("status").GetString().Should().Be("healthy");
 
         // /health/ready without auth.
-        var readyResp = await _client.GetAsync("/health/ready");
+        var readyResp = await _client!.GetAsync("/health/ready");
         readyResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var readyDoc = JsonDocument.Parse(await readyResp.Content.ReadAsStringAsync());
         readyDoc.RootElement.GetProperty("status").GetString().Should().Be("ready");

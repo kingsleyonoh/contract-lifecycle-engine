@@ -13,6 +13,8 @@ namespace ContractEngine.Infrastructure.Jobs;
 /// </summary>
 public sealed class StaleObligationStore : IStaleObligationStore
 {
+    public const int MaxBatchSize = 1000;
+
     private readonly ContractDbContext _db;
 
     public StaleObligationStore(ContractDbContext db)
@@ -37,11 +39,15 @@ public sealed class StaleObligationStore : IStaleObligationStore
         };
 
         return await _db.Obligations
+            .AsNoTracking()
             .IgnoreQueryFilters()
             .Where(o =>
                 !terminalStatuses.Contains(o.Status) &&
                 o.NextDueDate != null &&
                 o.NextDueDate < today)
+            .OrderBy(o => o.NextDueDate)
+            .ThenBy(o => o.Id)
+            .Take(MaxBatchSize)
             .ToListAsync(cancellationToken);
     }
 }

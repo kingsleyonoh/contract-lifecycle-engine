@@ -297,7 +297,7 @@ public class ContractEndpointsTests : IClassFixture<ContractEndpointsTestFactory
         (await client.PostAsJsonAsync($"/api/contracts/{id}/activate", new { }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Second activate attempt — contract is already Active.
+        // Second activate attempt â€” contract is already Active.
         var resp = await client.PostAsJsonAsync($"/api/contracts/{id}/activate", new { });
         resp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
@@ -374,7 +374,7 @@ public class ContractEndpointsTests : IClassFixture<ContractEndpointsTestFactory
         (await client.PostAsJsonAsync($"/api/contracts/{id}/activate", new { }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Empty reason — must fail validation.
+        // Empty reason â€” must fail validation.
         var resp = await client.PostAsJsonAsync($"/api/contracts/{id}/terminate", new
         {
             reason = "",
@@ -438,7 +438,7 @@ public class ContractEndpointsTests : IClassFixture<ContractEndpointsTestFactory
 
     // --- Batch 013: archive cascade. ---
     // When a contract archives, non-terminal obligations on that contract must transition to
-    // Expired (PRD §5.1 archive cascade). End-to-end through the real endpoints + DB.
+    // Expired (PRD Â§5.1 archive cascade). End-to-end through the real endpoints + DB.
     [Fact]
     public async Task Archive_OnDraftWithObligations_ExpiresObligations()
     {
@@ -447,7 +447,7 @@ public class ContractEndpointsTests : IClassFixture<ContractEndpointsTestFactory
         var cpId = await CreateCounterpartyAsync(client, $"CP {Guid.NewGuid()}");
         var id = await CreateContractAsync(client, cpId);
 
-        // Two obligations — one Pending, one we'll Confirm to Active. Both are non-terminal so
+        // Two obligations â€” one Pending, one we'll Confirm to Active. Both are non-terminal so
         // archive should expire both.
         var pendingId = await CreateObligationAsync(client, id);
         var activeId = await CreateObligationAsync(client, id);
@@ -467,7 +467,7 @@ public class ContractEndpointsTests : IClassFixture<ContractEndpointsTestFactory
         using var actDoc = JsonDocument.Parse(await actResp.Content.ReadAsStringAsync());
         actDoc.RootElement.GetProperty("status").GetString().Should().Be("expired");
 
-        // The active row should have 2 events (confirm → active, then archive cascade → expired).
+        // The active row should have 2 events (confirm â†’ active, then archive cascade â†’ expired).
         var events = actDoc.RootElement.GetProperty("events");
         events.GetArrayLength().Should().Be(2);
         events[1].GetProperty("to_status").GetString().Should().Be("expired");
@@ -573,8 +573,7 @@ public class ContractEndpointsTests : IClassFixture<ContractEndpointsTestFactory
 
 public class ContractEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static ContractEndpointsTestFactory()
     {
@@ -612,7 +611,7 @@ public class ContractEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

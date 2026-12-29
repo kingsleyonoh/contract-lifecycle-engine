@@ -15,8 +15,7 @@ public class HealthEndpointTests : IAsyncLifetime
     private HttpClient? _client;
     private StringBuilder _stderrCapture = new();
     private const int Port = 5050;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -130,7 +129,7 @@ public class HealthEndpointTests : IAsyncLifetime
         // against the row just inserted.
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);
@@ -144,7 +143,7 @@ public class HealthEndpointTests : IAsyncLifetime
         // Register a tenant through the live server, then round-trip the authenticated GET /me
         // endpoint to confirm the rate-limiter middleware, tenant resolution middleware, and
         // endpoint handler all cooperate once the service is running out of the compiled DLL
-        // (catches wiring issues that in-process test clients miss — middleware order, route
+        // (catches wiring issues that in-process test clients miss â€” middleware order, route
         // mapping, and RateLimiter/exception-handler interaction).
         var uniqueName = $"E2E Me {Guid.NewGuid()}";
         var registerResp = await _client!.PostAsJsonAsync("/api/tenants/register", new { name = uniqueName });
@@ -156,7 +155,7 @@ public class HealthEndpointTests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);

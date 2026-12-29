@@ -703,22 +703,25 @@ public class ObligationServiceTests
 
         await service.ExpireDueToContractArchiveAsync(contractId, actor: "system:archive_cascade");
 
-        // Exactly 2 obligations updated (the two non-terminal ones).
-        await obligationRepo.Received(1).UpdateAsync(Arg.Is<Obligation>(o =>
-            o.Id == active1.Id && o.Status == ObligationStatus.Expired));
-        await obligationRepo.Received(1).UpdateAsync(Arg.Is<Obligation>(o =>
-            o.Id == active2.Id && o.Status == ObligationStatus.Expired));
-        await obligationRepo.DidNotReceive().UpdateAsync(Arg.Is<Obligation>(o =>
-            o.Id == fulfilled.Id));
-        await obligationRepo.DidNotReceive().UpdateAsync(Arg.Is<Obligation>(o =>
-            o.Id == waived.Id));
+        // Batched persistence: 1 UpdateRangeAsync + 1 AddRangeAsync call for the page (no N+1).
+        await obligationRepo.Received(1).UpdateRangeAsync(
+            Arg.Is<IReadOnlyCollection<Obligation>>(batch =>
+                batch.Count == 2
+                && batch.Any(o => o.Id == active1.Id && o.Status == ObligationStatus.Expired)
+                && batch.Any(o => o.Id == active2.Id && o.Status == ObligationStatus.Expired)
+                && !batch.Any(o => o.Id == fulfilled.Id || o.Id == waived.Id)),
+            Arg.Any<CancellationToken>());
 
-        // Two events written, both with actor=system:archive_cascade and metadata.contract_id.
-        await eventRepo.Received(2).AddAsync(Arg.Is<ObligationEvent>(e =>
-            e.ToStatus == "expired"
-            && e.Actor == "system:archive_cascade"
-            && e.Metadata != null
-            && e.Metadata!.ContainsKey("contract_id")));
+        // Two events written in one batch, both with actor=system:archive_cascade and metadata.contract_id.
+        await eventRepo.Received(1).AddRangeAsync(
+            Arg.Is<IReadOnlyCollection<ObligationEvent>>(batch =>
+                batch.Count == 2
+                && batch.All(e =>
+                    e.ToStatus == "expired"
+                    && e.Actor == "system:archive_cascade"
+                    && e.Metadata != null
+                    && e.Metadata!.ContainsKey("contract_id"))),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]

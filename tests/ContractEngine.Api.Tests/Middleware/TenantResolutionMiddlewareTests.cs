@@ -98,8 +98,7 @@ public class TenantResolutionMiddlewareTests : IClassFixture<TenantResolutionTes
 
 public class TenantResolutionTestFactory : WebApplicationFactory<Program>
 {
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static TenantResolutionTestFactory()
     {
@@ -169,7 +168,7 @@ public class TenantResolutionTestFactory : WebApplicationFactory<Program>
         // Factory construction happens on xUnit's main thread before any fixture lifecycle runs.
         // Apply migrations synchronously against the test DB so middleware tests can insert rows.
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
 
         using (var exists = connection.CreateCommand())

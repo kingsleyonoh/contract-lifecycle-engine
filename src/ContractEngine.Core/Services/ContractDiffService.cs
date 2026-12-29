@@ -3,6 +3,7 @@ using ContractEngine.Core.Abstractions;
 using ContractEngine.Core.Integrations.Rag;
 using ContractEngine.Core.Interfaces;
 using ContractEngine.Core.Models;
+using ContractEngine.Core.Observability;
 using ContractEngine.Core.Pagination;
 
 namespace ContractEngine.Core.Services;
@@ -128,7 +129,7 @@ public sealed class ContractDiffService
             return new VersionDiffResult
             {
                 Success = false,
-                ErrorMessage = $"RAG Platform error: {ex.Message}",
+                ErrorMessage = $"RAG Platform error: {ErrorSanitizer.Sanitize(ex.Message)}",
                 VersionA = versionA,
                 VersionB = versionB,
             };

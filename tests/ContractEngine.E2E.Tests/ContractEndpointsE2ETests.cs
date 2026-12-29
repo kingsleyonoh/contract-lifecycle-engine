@@ -11,8 +11,8 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on a dedicated port and exercises the contract CRUD
-/// round-trip: register tenant → create counterparty → create contract referencing it → list
-/// contracts → assert the new contract appears. Catches wiring issues missed by
+/// round-trip: register tenant â†’ create counterparty â†’ create contract referencing it â†’ list
+/// contracts â†’ assert the new contract appears. Catches wiring issues missed by
 /// WebApplicationFactory tests (middleware order, DI, rate-limiter policies, JSON enum naming).
 /// </summary>
 public class ContractEndpointsE2ETests : IAsyncLifetime
@@ -21,8 +21,7 @@ public class ContractEndpointsE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5052;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -49,7 +48,7 @@ public class ContractEndpointsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);

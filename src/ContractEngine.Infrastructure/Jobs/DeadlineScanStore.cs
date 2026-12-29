@@ -20,6 +20,8 @@ namespace ContractEngine.Infrastructure.Jobs;
 /// </summary>
 public sealed class DeadlineScanStore : IDeadlineScanStore
 {
+    public const int MaxScanBatchSize = 5000;
+
     private readonly ContractDbContext _db;
 
     public DeadlineScanStore(ContractDbContext db)
@@ -39,6 +41,9 @@ public sealed class DeadlineScanStore : IDeadlineScanStore
                 o.Status == ObligationStatus.Upcoming ||
                 o.Status == ObligationStatus.Due ||
                 o.Status == ObligationStatus.Overdue)
+            .OrderBy(o => o.NextDueDate)
+            .ThenBy(o => o.Id)
+            .Take(MaxScanBatchSize)
             .ToListAsync(cancellationToken);
         return rows;
     }
@@ -50,6 +55,9 @@ public sealed class DeadlineScanStore : IDeadlineScanStore
             .IgnoreQueryFilters()
             .AsNoTracking()
             .Where(c => c.Status == ContractStatus.Active && c.EndDate != null)
+            .OrderBy(c => c.EndDate)
+            .ThenBy(c => c.Id)
+            .Take(MaxScanBatchSize)
             .ToListAsync(cancellationToken);
         return rows;
     }

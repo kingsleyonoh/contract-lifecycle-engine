@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using ContractEngine.Api.Middleware;
+using ContractEngine.Core.Abstractions;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace ContractEngine.Api.RateLimiting;
@@ -59,12 +60,15 @@ public static class RateLimitConfiguration
 
     private static RateLimitPartition<string> CreatePartition(HttpContext ctx, int permitLimit)
     {
-        // Authenticated caller: partition on the raw X-API-Key. The raw key never leaves this
-        // in-process dictionary, so there's no persistence or log exposure concern.
-        if (ctx.Request.Headers.TryGetValue("X-API-Key", out var keyHeader) && !string.IsNullOrWhiteSpace(keyHeader))
+        // Authenticated caller: partition on the resolved TenantId (populated by
+        // TenantResolutionMiddleware earlier in the pipeline). Partitioning on the raw X-API-Key
+        // header would let an attacker send random bogus keys to bypass IP limits and exhaust
+        // in-memory partition tables.
+        var tenantContext = ctx.RequestServices.GetService<ITenantContext>();
+        if (tenantContext is { IsResolved: true, TenantId: { } tenantId })
         {
             return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey: $"key:{keyHeader}",
+                partitionKey: $"tenant:{tenantId:N}",
                 factory: _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = permitLimit,

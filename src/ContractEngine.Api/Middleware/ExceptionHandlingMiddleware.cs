@@ -1,5 +1,6 @@
 using System.Text.Json;
 using ContractEngine.Core.Exceptions;
+using ContractEngine.Core.Observability;
 using FluentValidation;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -37,6 +38,16 @@ public sealed class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogDebug(
+                "Request aborted by client for {Method} {Path}",
+                context.Request.Method, context.Request.Path);
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = 499;
+            }
+        }
         catch (Exception ex)
         {
             await HandleAsync(context, ex);
@@ -47,9 +58,10 @@ public sealed class ExceptionHandlingMiddleware
     {
         var (status, code, message, details) = Map(ex);
 
-        _logger.LogError(ex,
-            "Unhandled exception {ExceptionType} mapped to {StatusCode} {ErrorCode} for {Method} {Path}",
-            ex.GetType().Name, status, code, context.Request.Method, context.Request.Path);
+        _logger.LogError(
+            "Unhandled exception {ExceptionType} mapped to {StatusCode} {ErrorCode} for {Method} {Path}: {Message}",
+            ex.GetType().Name, status, code, context.Request.Method, context.Request.Path,
+            ErrorSanitizer.Sanitize(ex.Message));
 
         if (context.Response.HasStarted)
         {
@@ -72,7 +84,8 @@ public sealed class ExceptionHandlingMiddleware
             },
         };
 
-        await JsonSerializer.SerializeAsync(context.Response.Body, body, JsonOptions);
+        await JsonSerializer.SerializeAsync(
+            context.Response.Body, body, JsonOptions, context.RequestAborted);
     }
 
     private (int Status, string Code, string Message, IReadOnlyList<ErrorFieldDetail> Details) Map(Exception ex)
@@ -135,9 +148,10 @@ public sealed class ExceptionHandlingMiddleware
                 return (409, "CONFLICT", SafeMessage(conflict.Message, "The request conflicts with the current state"), Array.Empty<ErrorFieldDetail>());
 
             default:
-                // Never leak the underlying exception message in non-Development environments.
+                // Never leak the underlying exception message in non-Development environments,
+                // and scrub secrets even in Development.
                 var message = _environment.IsDevelopment()
-                    ? ex.Message
+                    ? ErrorSanitizer.Sanitize(ex.Message)
                     : "An unexpected error occurred";
                 return (500, "INTERNAL_ERROR", message, Array.Empty<ErrorFieldDetail>());
         }
@@ -150,8 +164,8 @@ public sealed class ExceptionHandlingMiddleware
             return fallback;
         }
 
-        // In Development, bubble the domain message up; in Production, keep it generic to avoid
-        // accidentally leaking business details we didn't intend to expose publicly.
-        return _environment.IsDevelopment() ? candidate : fallback;
+        // In Development, bubble the scrubbed domain message up; in Production, keep it generic
+        // to avoid accidentally leaking business details we didn't intend to expose publicly.
+        return _environment.IsDevelopment() ? ErrorSanitizer.Sanitize(candidate) : fallback;
     }
 }

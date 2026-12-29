@@ -225,9 +225,44 @@ public class WebhookEndpointsTests : IClassFixture<WebhookEndpointsTestFactory>
     }
 
     [Fact]
+    public async Task Post_EnvelopeIdWithQuotesAndBackslashes_HandlesJsonbIdempotencySafely()
+    {
+        var tenant = await _factory.SeedTenantAsync();
+        _factory.ResetExtractionTracker();
+        _factory.StubDocumentDownloaderOk();
+
+        using var client = _factory.CreateClient();
+
+        var trickyId = $"env-\"quote\"\\{Guid.NewGuid():N}";
+        var body = JsonSerializer.Serialize(new
+        {
+            @event = "envelope.completed",
+            envelope_id = trickyId,
+            envelope_name = "Escaped Idempotency MSA",
+            documents = new[]
+            {
+                new { name = "f.pdf", download_url = "https://dl.example.com/f.pdf" },
+            },
+        });
+
+        using var req1 = BuildRequest(body, signature: ComputeHmac(body, SigningSecret), tenantId: tenant.Id, source: "docusign");
+        var resp1 = await client.SendAsync(req1);
+        resp1.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var id1 = JsonDocument.Parse(await resp1.Content.ReadAsStringAsync()).RootElement
+            .GetProperty("contract_id").GetGuid();
+
+        using var req2 = BuildRequest(body, signature: ComputeHmac(body, SigningSecret), tenantId: tenant.Id, source: "docusign");
+        var resp2 = await client.SendAsync(req2);
+        resp2.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var payload2 = JsonDocument.Parse(await resp2.Content.ReadAsStringAsync()).RootElement;
+        payload2.GetProperty("contract_id").GetGuid().Should().Be(id1);
+        payload2.GetProperty("idempotent").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Post_NonCompletedEvent_Returns202_DoesNotCreateContract()
     {
-        // envelope.voided → parser returns null → endpoint acks (202) to stop retries.
+        // envelope.voided -> parser returns null -> endpoint acks (202) to stop retries.
         var tenant = await _factory.SeedTenantAsync();
         _factory.ResetExtractionTracker();
 
@@ -280,8 +315,7 @@ public class WebhookEndpointsTests : IClassFixture<WebhookEndpointsTestFactory>
 
 public class WebhookEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public const string SigningSecret = "cle_test_webhook_secret_2026";
 
@@ -380,7 +414,7 @@ public class WebhookEndpointsTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {
@@ -437,8 +471,7 @@ public class WebhookEndpointsTestFactory : WebApplicationFactory<Program>
 
 public class WebhookEndpointsDisabledFactory : WebApplicationFactory<Program>
 {
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static WebhookEndpointsDisabledFactory()
     {

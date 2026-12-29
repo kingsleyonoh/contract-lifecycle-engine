@@ -13,7 +13,7 @@ using Xunit;
 namespace ContractEngine.Api.Tests.Endpoints;
 
 /// <summary>
-/// WebApplicationFactory tests for the contract diff endpoint (PRD §8b, §5.5).
+/// WebApplicationFactory tests for the contract diff endpoint (PRD Â§8b, Â§5.5).
 /// GET /api/contracts/{id}/versions/{versionNumber}/diff?compare_to={int}
 /// </summary>
 [Collection(WebApplicationCollection.Name)]
@@ -64,7 +64,7 @@ public class ContractDiffEndpointTests : IClassFixture<ContractDiffEndpointTestF
         var resp = await client.GetAsync(
             $"/api/contracts/{contractId}/versions/3/diff?compare_to=2");
         // Will be either 422 (INVALID_TRANSITION handled by custom exception) or 409 (InvalidOperationException)
-        // The service throws InvalidOperationException → 409 via middleware
+        // The service throws InvalidOperationException â†’ 409 via middleware
         resp.StatusCode.Should().BeOneOf(
             HttpStatusCode.Conflict,
             HttpStatusCode.UnprocessableEntity);
@@ -134,8 +134,7 @@ public class ContractDiffEndpointTests : IClassFixture<ContractDiffEndpointTestF
 
 public class ContractDiffEndpointTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static ContractDiffEndpointTestFactory()
     {
@@ -173,7 +172,7 @@ public class ContractDiffEndpointTestFactory : WebApplicationFactory<Program>
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

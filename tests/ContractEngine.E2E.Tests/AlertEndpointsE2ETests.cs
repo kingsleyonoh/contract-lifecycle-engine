@@ -16,9 +16,9 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on dedicated port 5057 and exercises the Batch 015
-/// alert endpoints end-to-end: register → counterparty → contract → obligation → seed an alert
-/// via direct DbContext (alerts are system-generated; no public CREATE endpoint) →
-/// GET /alerts → PATCH /acknowledge → GET /alerts again and verify the acknowledged state.
+/// alert endpoints end-to-end: register â†’ counterparty â†’ contract â†’ obligation â†’ seed an alert
+/// via direct DbContext (alerts are system-generated; no public CREATE endpoint) â†’
+/// GET /alerts â†’ PATCH /acknowledge â†’ GET /alerts again and verify the acknowledged state.
 /// </summary>
 public class AlertEndpointsE2ETests : IAsyncLifetime
 {
@@ -26,8 +26,7 @@ public class AlertEndpointsE2ETests : IAsyncLifetime
     private HttpClient? _client;
     private readonly StringBuilder _stderrCapture = new();
     private const int Port = 5057;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -56,7 +55,7 @@ public class AlertEndpointsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(10),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);
@@ -91,10 +90,10 @@ public class AlertEndpointsE2ETests : IAsyncLifetime
         using var oblDoc = JsonDocument.Parse(await oblResp.Content.ReadAsStringAsync());
         var obligationId = oblDoc.RootElement.GetProperty("id").GetGuid();
 
-        // Seed the alert directly via DbContext — no public CREATE endpoint for alerts.
+        // Seed the alert directly via DbContext â€” no public CREATE endpoint for alerts.
         var alertId = await SeedAlertAsync(tenantId, contractId, obligationId);
 
-        // GET /api/alerts — expect the seeded alert to appear, unacknowledged.
+        // GET /api/alerts â€” expect the seeded alert to appear, unacknowledged.
         var listResp = await authed.GetAsync("/api/alerts");
         listResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var listDoc = JsonDocument.Parse(await listResp.Content.ReadAsStringAsync());
@@ -103,7 +102,7 @@ public class AlertEndpointsE2ETests : IAsyncLifetime
         items[0].GetProperty("id").GetGuid().Should().Be(alertId);
         items[0].GetProperty("acknowledged").GetBoolean().Should().BeFalse();
 
-        // PATCH /acknowledge — expect 200 + acknowledged=true in payload.
+        // PATCH /acknowledge â€” expect 200 + acknowledged=true in payload.
         var ackResp = await authed.PatchAsync(
             $"/api/alerts/{alertId}/acknowledge",
             new StringContent("{}", Encoding.UTF8, "application/json"));
@@ -112,7 +111,7 @@ public class AlertEndpointsE2ETests : IAsyncLifetime
         ackDoc.RootElement.GetProperty("acknowledged").GetBoolean().Should().BeTrue();
         ackDoc.RootElement.GetProperty("acknowledged_by").GetString().Should().StartWith("user:");
 
-        // GET /api/alerts?acknowledged=true — should include the now-acknowledged row.
+        // GET /api/alerts?acknowledged=true â€” should include the now-acknowledged row.
         var afterResp = await authed.GetAsync("/api/alerts?acknowledged=true");
         afterResp.StatusCode.Should().Be(HttpStatusCode.OK);
         using var afterDoc = JsonDocument.Parse(await afterResp.Content.ReadAsStringAsync());

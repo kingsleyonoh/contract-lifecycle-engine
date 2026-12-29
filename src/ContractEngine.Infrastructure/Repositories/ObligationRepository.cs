@@ -30,6 +30,19 @@ public sealed class ObligationRepository : IObligationRepository
         await _db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task AddRangeAsync(
+        IReadOnlyCollection<Obligation> obligations,
+        CancellationToken cancellationToken = default)
+    {
+        if (obligations is null || obligations.Count == 0)
+        {
+            return;
+        }
+
+        await _db.Obligations.AddRangeAsync(obligations, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
     public Task<Obligation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return _db.Obligations.FirstOrDefaultAsync(o => o.Id == id, cancellationToken);
@@ -49,6 +62,28 @@ public sealed class ObligationRepository : IObligationRepository
         }
 
         _db.Obligations.Update(obligation);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task UpdateRangeAsync(
+        IReadOnlyCollection<Obligation> obligations,
+        CancellationToken cancellationToken = default)
+    {
+        if (obligations is null || obligations.Count == 0)
+        {
+            return;
+        }
+
+        var ids = obligations.Select(o => o.Id).ToHashSet();
+        var trackedEntries = _db.ChangeTracker.Entries<Obligation>()
+            .Where(e => ids.Contains(e.Entity.Id) && !obligations.Any(o => ReferenceEquals(o, e.Entity)))
+            .ToList();
+        foreach (var entry in trackedEntries)
+        {
+            entry.State = EntityState.Detached;
+        }
+
+        _db.Obligations.UpdateRange(obligations);
         await _db.SaveChangesAsync(cancellationToken);
     }
 
@@ -106,7 +141,9 @@ public sealed class ObligationRepository : IObligationRepository
 
     public Task<int> CountByContractAsync(Guid contractId, CancellationToken cancellationToken = default)
     {
-        return _db.Obligations.CountAsync(o => o.ContractId == contractId, cancellationToken);
+        return _db.Obligations
+            .AsNoTracking()
+            .CountAsync(o => o.ContractId == contractId, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountByContractIdsAsync(
@@ -121,6 +158,7 @@ public sealed class ObligationRepository : IObligationRepository
         // GROUP BY + COUNT in one round-trip. The global query filter on Obligation already
         // enforces tenant isolation, so the caller's tenant is implicit.
         var grouped = await _db.Obligations
+            .AsNoTracking()
             .Where(o => contractIds.Contains(o.ContractId))
             .GroupBy(o => o.ContractId)
             .Select(g => new { ContractId = g.Key, Count = g.Count() })

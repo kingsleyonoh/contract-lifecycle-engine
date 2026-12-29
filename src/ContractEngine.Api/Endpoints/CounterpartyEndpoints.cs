@@ -88,10 +88,12 @@ public static class CounterpartyEndpoints
 
         var page = await service.ListAsync(search, industry, request, cancellationToken);
 
-        // Map to wire-shape (snake_case) items. Contract count stub: 0 for every item — the real
-        // value will come from a bulk query once Batch 007 ships.
+        // Batch-fetch contract counts for the whole page in a single GROUP BY round-trip (no N+1).
+        var counterpartyIds = page.Data.Select(c => c.Id).ToList();
+        var counts = await service.GetContractCountsAsync(counterpartyIds, cancellationToken);
+
         var mappedItems = page.Data
-            .Select(c => MapToResponse(c, contractCount: 0))
+            .Select(c => MapToResponse(c, counts.TryGetValue(c.Id, out var n) ? n : 0))
             .ToList();
 
         var mappedPage = new PagedResult<CounterpartyResponse>(mappedItems, page.Pagination);

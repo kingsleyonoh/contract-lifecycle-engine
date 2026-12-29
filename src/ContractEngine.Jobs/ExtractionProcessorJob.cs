@@ -1,4 +1,5 @@
 using ContractEngine.Core.Interfaces;
+using ContractEngine.Core.Observability;
 using ContractEngine.Core.Services;
 using ContractEngine.Infrastructure.Tenancy;
 using Microsoft.Extensions.Configuration;
@@ -33,7 +34,7 @@ public sealed class ExtractionProcessorJob : IJob
     {
         _rootProvider = rootProvider;
         _logger = logger;
-        _batchSize = configuration.GetValue("EXTRACTION_BATCH_SIZE", defaultValue: 5);
+        _batchSize = Math.Clamp(configuration.GetValue("EXTRACTION_BATCH_SIZE", defaultValue: 5), 1, 100);
     }
 
     public async Task Execute(IJobExecutionContext context)
@@ -65,6 +66,8 @@ public sealed class ExtractionProcessorJob : IJob
 
             foreach (var job in queuedJobs)
             {
+                context.CancellationToken.ThrowIfCancellationRequested();
+
                 try
                 {
                     // Each job gets its own scope with the correct tenant resolved.
@@ -82,13 +85,17 @@ public sealed class ExtractionProcessorJob : IJob
                     processed++;
                     totalObligations += job.ObligationsFound;
                 }
+                catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     errors++;
+                    var sanitizedError = ErrorSanitizer.Sanitize(ex.Message);
                     _logger.LogError(
-                        ex,
-                        "ExtractionProcessorJob: job {JobId} for tenant {TenantId} failed: {Message}",
-                        job.Id, job.TenantId, ex.Message);
+                        "ExtractionProcessorJob: job {JobId} for tenant {TenantId} failed ({ExceptionType}): {Message}",
+                        job.Id, job.TenantId, ex.GetType().Name, sanitizedError);
 
                     // Mark the job as Failed if the service didn't already.
                     if (job.Status != Core.Enums.ExtractionStatus.Failed)
@@ -96,19 +103,22 @@ public sealed class ExtractionProcessorJob : IJob
                         try
                         {
                             using var errorScope = _rootProvider.CreateScope();
+                            var errorTenant = errorScope.ServiceProvider
+                                .GetRequiredService<TenantContextAccessor>();
+                            errorTenant.Resolve(job.TenantId);
                             var errorRepo = errorScope.ServiceProvider
                                 .GetRequiredService<IExtractionJobRepository>();
                             job.Status = Core.Enums.ExtractionStatus.Failed;
-                            job.ErrorMessage = ex.Message;
+                            job.ErrorMessage = sanitizedError;
                             job.CompletedAt = DateTime.UtcNow;
                             job.RetryCount++;
-                            await errorRepo.UpdateAsync(job, context.CancellationToken);
+                            await errorRepo.UpdateAsync(job, CancellationToken.None);
                         }
                         catch (Exception updateEx)
                         {
-                            _logger.LogError(updateEx,
-                                "ExtractionProcessorJob: failed to update job {JobId} status",
-                                job.Id);
+                            _logger.LogError(
+                                "ExtractionProcessorJob: failed to update job {JobId} status ({ExceptionType}): {Message}",
+                                job.Id, updateEx.GetType().Name, ErrorSanitizer.Sanitize(updateEx.Message));
                         }
                     }
                 }
@@ -116,7 +126,9 @@ public sealed class ExtractionProcessorJob : IJob
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ExtractionProcessorJob failed: {Message}", ex.Message);
+            _logger.LogError(
+                "ExtractionProcessorJob failed ({ExceptionType}): {Message}",
+                ex.GetType().Name, ErrorSanitizer.Sanitize(ex.Message));
             throw;
         }
 

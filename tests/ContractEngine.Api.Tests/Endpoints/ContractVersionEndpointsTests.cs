@@ -197,8 +197,7 @@ public class ContractVersionEndpointsTests : IClassFixture<ContractVersionEndpoi
 
 public class ContractVersionEndpointsTestFactory : WebApplicationFactory<Program>
 {
-    public const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    public static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static ContractVersionEndpointsTestFactory()
     {
@@ -236,7 +235,7 @@ public class ContractVersionEndpointsTestFactory : WebApplicationFactory<Program
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

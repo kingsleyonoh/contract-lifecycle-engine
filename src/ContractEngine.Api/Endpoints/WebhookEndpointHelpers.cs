@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using ContractEngine.Core.Enums;
 using ContractEngine.Core.Integrations.Webhooks;
 using ContractEngine.Core.Interfaces;
@@ -111,7 +112,8 @@ internal static class WebhookEndpointHelpers
     }
 
     // Idempotency probe: finds a prior contract whose JSONB metadata carries the same
-    // webhook_envelope_id (DocuSign) / webhook_document_id (PandaDoc).
+    // webhook_envelope_id (DocuSign) / webhook_document_id (PandaDoc). Serialised via
+    // JsonSerializer so special characters in ExternalId can never corrupt or inject JSONB.
     internal static Task<Contract?> FindExistingContractByEnvelopeAsync(
         ContractDbContext dbContext,
         Guid tenantId,
@@ -121,9 +123,11 @@ internal static class WebhookEndpointHelpers
         var idempotencyKey = payload.Source == "docusign"
             ? ContractMetadataReservedKeys.WebhookEnvelopeId
             : ContractMetadataReservedKeys.WebhookDocumentId;
-        var idempotencyProbe = $"{{\"{idempotencyKey}\":\"{payload.ExternalId}\"}}";
+        var idempotencyProbe = JsonSerializer.Serialize(
+            new Dictionary<string, string> { [idempotencyKey] = payload.ExternalId });
 
         return dbContext.Contracts
+            .AsNoTracking()
             .Where(c => c.TenantId == tenantId
                 && c.Metadata != null
                 && EF.Functions.JsonContains(c.Metadata, idempotencyProbe))

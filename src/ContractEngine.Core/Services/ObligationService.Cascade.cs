@@ -42,25 +42,32 @@ public sealed partial class ObligationService
         string? cursor = null;
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var page = await _obligationRepository.ListAsync(
                 new ObligationFilters { ContractId = contractId },
                 new PageRequest { Cursor = cursor, PageSize = PageRequest.MaxPageSize },
                 cancellationToken);
 
+            var toExpire = new List<Obligation>();
+            var events = new List<ObligationEvent>();
+            var now = DateTime.UtcNow;
+
             foreach (var row in page.Data)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 if (_stateMachine.IsTerminal(row.Status))
                 {
                     continue;
                 }
 
                 var fromStatus = row.Status;
-                var now = DateTime.UtcNow;
                 row.Status = ObligationStatus.Expired;
                 row.UpdatedAt = now;
-                await _obligationRepository.UpdateAsync(row, cancellationToken);
+                toExpire.Add(row);
 
-                await _eventRepository.AddAsync(new ObligationEvent
+                events.Add(new ObligationEvent
                 {
                     Id = Guid.NewGuid(),
                     TenantId = tenantId,
@@ -74,7 +81,14 @@ public sealed partial class ObligationService
                         ["contract_id"] = contractId.ToString(),
                     },
                     CreatedAt = now,
-                }, cancellationToken);
+                });
+            }
+
+            if (toExpire.Count > 0)
+            {
+                // Batched persistence: 2 DB round-trips per 100-row page instead of 200.
+                await _obligationRepository.UpdateRangeAsync(toExpire, cancellationToken);
+                await _eventRepository.AddRangeAsync(events, cancellationToken);
             }
 
             if (!page.Pagination.HasMore || string.IsNullOrWhiteSpace(page.Pagination.NextCursor))

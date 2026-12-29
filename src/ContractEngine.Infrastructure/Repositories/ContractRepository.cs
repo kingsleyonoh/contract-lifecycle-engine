@@ -76,6 +76,8 @@ public sealed class ContractRepository : IContractRepository
 
     public Task<int> CountByCounterpartyAsync(Guid counterpartyId, CancellationToken cancellationToken = default)
     {
-        return _db.Contracts.CountAsync(c => c.CounterpartyId == counterpartyId, cancellationToken);
+        return _db.Contracts
+            .AsNoTracking()
+            .CountAsync(c => c.CounterpartyId == counterpartyId, cancellationToken);
     }
 }

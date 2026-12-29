@@ -67,15 +67,9 @@ public sealed class WorkflowEngineClient : IWorkflowTrigger
 
         if (!response.IsSuccessStatusCode)
         {
-            string? respBody = null;
-            try
-            {
-                respBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort diagnostics only.
-            }
+            var respBody = await HttpResponseBodyReader
+                .ReadSanitizedErrorSnippetAsync(response.Content, cancellationToken)
+                .ConfigureAwait(false);
 
             _logger.LogWarning(
                 "Workflow Engine trigger of {WebhookPath} failed with {StatusCode}",

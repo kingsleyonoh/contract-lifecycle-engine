@@ -49,6 +49,37 @@ public class PublicEndpointRateLimitTests : IClassFixture<RateLimitedTestFactory
 }
 
 [Collection(WebApplicationCollection.Name)]
+public class ForgedApiKeyRateLimitTests : IClassFixture<RateLimitedTestFactory>
+{
+    private readonly RateLimitedTestFactory _factory;
+
+    public ForgedApiKeyRateLimitTests(RateLimitedTestFactory factory)
+    {
+        _factory = factory;
+    }
+
+    [Fact]
+    public async Task PublicEndpoint_WithForgedRandomApiKeys_CannotBypassIpRateLimit()
+    {
+        using var client = _factory.CreateClient();
+
+        HttpResponseMessage last = default!;
+        for (var i = 0; i < 3; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/tenants/register")
+            {
+                Content = JsonContent.Create(new { name = $"Forged-{i}-{Guid.NewGuid()}" }),
+            };
+            // Each request sends a distinct bogus X-API-Key — must NOT mint new rate-limit buckets.
+            req.Headers.Add("X-API-Key", $"cle_live_forged_{Guid.NewGuid():N}");
+            last = await client.SendAsync(req);
+        }
+
+        last.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+    }
+}
+
+[Collection(WebApplicationCollection.Name)]
 public class PartitionedRateLimitTests : IClassFixture<PartitionedRateLimitedTestFactory>
 {
     private readonly PartitionedRateLimitedTestFactory _factory;
@@ -132,8 +163,7 @@ public class PartitionedRateLimitedTestFactory : RateLimitedTestFactoryBase
 
 public abstract class RateLimitedTestFactoryBase : WebApplicationFactory<Program>
 {
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     static RateLimitedTestFactoryBase()
     {
@@ -166,7 +196,7 @@ public abstract class RateLimitedTestFactoryBase : WebApplicationFactory<Program
     private static void EnsureDatabaseReady()
     {
         using var connection = new Npgsql.NpgsqlConnection(
-            "Host=localhost;Port=5445;Database=postgres;Username=contract_engine;Password=localdev");
+            TestDatabaseSettings.MaintenanceConnectionString);
         connection.Open();
         using (var exists = connection.CreateCommand())
         {

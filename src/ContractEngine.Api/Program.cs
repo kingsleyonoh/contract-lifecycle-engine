@@ -241,12 +241,12 @@ if (args.Contains("--seed"))
 
     try
     {
-        var result = await seeder.RunAsync(defaultName);
+        var result = await seeder.RunAsync(defaultName, app.Lifetime.ApplicationStopping);
         if (result is null)
         {
             var tenantCount = await scope.ServiceProvider
                 .GetRequiredService<ContractDbContext>()
-                .Tenants.IgnoreQueryFilters().CountAsync();
+                .Tenants.IgnoreQueryFilters().AsNoTracking().CountAsync(app.Lifetime.ApplicationStopping);
             Console.WriteLine($"Already initialized — {tenantCount} tenant(s) exist.");
         }
         else
@@ -274,14 +274,20 @@ if (args.Contains("--seed"))
 // environment when the Notification Hub is first provisioned.
 if (args.Contains("--seed-hub-templates"))
 {
-    using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+    using var handler = new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(10),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+    };
+    using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
     var loggerFactory = LoggerFactory.Create(b => b.AddSerilog(Log.Logger));
     var seeder = new NotificationHubTemplateSeeder(
         httpClient,
         loggerFactory.CreateLogger<NotificationHubTemplateSeeder>(),
         builder.Configuration);
 
-    var exitCode = await seeder.SeedAsync();
+    var exitCode = await seeder.SeedAsync(app.Lifetime.ApplicationStopping);
     Environment.ExitCode = exitCode;
     return;
 }
@@ -299,7 +305,7 @@ if (autoMigrate && !app.Environment.IsEnvironment("Testing"))
         using var migrationScope = app.Services.CreateScope();
         var dbContext = migrationScope.ServiceProvider.GetRequiredService<ContractDbContext>();
         app.Logger.LogInformation("Applying EF Core migrations on startup...");
-        await dbContext.Database.MigrateAsync();
+        await dbContext.Database.MigrateAsync(app.Lifetime.ApplicationStopping);
         app.Logger.LogInformation("EF Core migrations applied successfully.");
     }
     catch (Exception ex)
@@ -327,14 +333,14 @@ if (autoSeed)
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ContractDbContext>();
-        await HolidayCalendarSeeder.SeedAsync(db);
+        await HolidayCalendarSeeder.SeedAsync(db, app.Lifetime.ApplicationStopping);
 
         // Auto first-run: if no tenants exist and AUTO_SEED is on, create the default tenant too.
         // The key is logged once so operators can grab it from stdout on first boot.
         var seeder = scope.ServiceProvider.GetRequiredService<FirstRunSeeder>();
         var defaultName = builder.Configuration.GetValue("DEFAULT_TENANT_NAME", defaultValue: "Default")
             ?? "Default";
-        var seedResult = await seeder.RunAsync(defaultName);
+        var seedResult = await seeder.RunAsync(defaultName, app.Lifetime.ApplicationStopping);
         if (seedResult is not null)
         {
             Console.WriteLine("First-run auto-seed: created default tenant.");

@@ -12,8 +12,8 @@ namespace ContractEngine.E2E.Tests;
 
 /// <summary>
 /// Boots the compiled Api DLL over Kestrel on a dedicated port and exercises the full document
-/// upload + download round-trip: register tenant → counterparty → contract → multipart upload a
-/// fake file → download via the streaming endpoint → assert the received bytes match exactly.
+/// upload + download round-trip: register tenant â†’ counterparty â†’ contract â†’ multipart upload a
+/// fake file â†’ download via the streaming endpoint â†’ assert the received bytes match exactly.
 /// Catches wiring issues missed by WebApplicationFactory tests (middleware order, DI, rate-limiter
 /// policies, form binding, Results.Stream behaviour under real HTTP).
 /// </summary>
@@ -25,8 +25,7 @@ public class ContractDocumentsE2ETests : IAsyncLifetime
     private readonly string _storageRoot =
         Path.Combine(Path.GetTempPath(), "cle-e2e-docs", Guid.NewGuid().ToString("N"));
     private const int Port = 5054;
-    private const string TestConnectionString =
-        "Host=localhost;Port=5445;Database=contract_engine_test;Username=contract_engine;Password=localdev";
+    private static string TestConnectionString => TestDatabaseSettings.TestConnectionString;
 
     public async Task InitializeAsync()
     {
@@ -55,7 +54,7 @@ public class ContractDocumentsE2ETests : IAsyncLifetime
 
         using var authed = new HttpClient
         {
-            BaseAddress = _client.BaseAddress,
+            BaseAddress = _client!.BaseAddress,
             Timeout = TimeSpan.FromSeconds(15),
         };
         authed.DefaultRequestHeaders.Add("X-API-Key", apiKey);

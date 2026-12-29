@@ -50,6 +50,7 @@ public sealed class ContractVersionRepository : IContractVersionRepository
     {
         // MaxAsync over an empty set throws — use a nullable projection so an empty set yields 0.
         var highest = await _db.ContractVersions
+            .AsNoTracking()
             .Where(v => v.ContractId == contractId)
             .Select(v => (int?)v.VersionNumber)
             .MaxAsync(cancellationToken);

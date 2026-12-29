@@ -16,10 +16,22 @@ public interface IObligationRepository
 {
     Task AddAsync(Obligation obligation, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Batch-inserts obligations in a single database round-trip (avoids N+1 writes during
+    /// extraction persistence).
+    /// </summary>
+    Task AddRangeAsync(IReadOnlyCollection<Obligation> obligations, CancellationToken cancellationToken = default);
+
     /// <summary>Returns <c>null</c> for missing or cross-tenant ids (hidden by the query filter).</summary>
     Task<Obligation?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task UpdateAsync(Obligation obligation, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Batch-updates obligations in a single database round-trip (avoids N+1 writes during
+    /// archive cascade).
+    /// </summary>
+    Task UpdateRangeAsync(IReadOnlyCollection<Obligation> obligations, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists obligations for the current tenant, narrowed by the supplied <paramref name="filters"/>.

@@ -15,6 +15,12 @@ namespace ContractEngine.Infrastructure.Repositories;
 /// </summary>
 public sealed class ObligationEventRepository : IObligationEventRepository
 {
+    /// <summary>
+    /// Defensive ceiling for the unpaginated detail timeline (<see cref="ListAllByObligationAscAsync"/>).
+    /// Callers needing full history past this cap use the cursor-paginated <see cref="ListByObligationAsync"/>.
+    /// </summary>
+    public const int MaxTimelineEvents = 500;
+
     private readonly ContractDbContext _db;
 
     public ObligationEventRepository(ContractDbContext db)
@@ -25,6 +31,19 @@ public sealed class ObligationEventRepository : IObligationEventRepository
     public async Task AddAsync(ObligationEvent @event, CancellationToken cancellationToken = default)
     {
         _db.ObligationEvents.Add(@event);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task AddRangeAsync(
+        IReadOnlyCollection<ObligationEvent> events,
+        CancellationToken cancellationToken = default)
+    {
+        if (events is null || events.Count == 0)
+        {
+            return;
+        }
+
+        await _db.ObligationEvents.AddRangeAsync(events, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
     }
 
@@ -44,14 +63,14 @@ public sealed class ObligationEventRepository : IObligationEventRepository
         Guid obligationId,
         CancellationToken cancellationToken = default)
     {
-        // No pagination — event count per obligation is bounded by the number of lifecycle
-        // transitions (typically < 20). Ascending by (CreatedAt, Id) gives callers a stable
-        // chronological timeline for UI rendering.
+        // Bounded safety ceiling so runaway dispute loops cannot exhaust response memory.
+        // Ascending by (CreatedAt, Id) gives callers a stable chronological timeline.
         return await _db.ObligationEvents
             .AsNoTracking()
             .Where(e => e.ObligationId == obligationId)
             .OrderBy(e => e.CreatedAt)
             .ThenBy(e => e.Id)
+            .Take(MaxTimelineEvents)
             .ToListAsync(cancellationToken);
     }
 }
